@@ -70,6 +70,8 @@ export class ProsePanelView extends ItemView {
 	private targets: number[] = [];
 	/** How far through each rule's marks the user has walked, so a second click advances. */
 	private ruleCursor = new Map<string, number>();
+	/** The note `ruleCursor` walks. Switching notes starts every walk from its first mark. */
+	private cursorNote: string | null = null;
 	/** An update arrived while the panel was hidden; render when it is next shown. */
 	private stale = false;
 
@@ -135,6 +137,9 @@ export class ProsePanelView extends ItemView {
 	 * already current.
 	 */
 	requestRender(onlyStale = false): void {
+		// Every note switch reaches here (file-open refreshes the panels), even while the
+		// panel is hidden — so A -> B -> A starts A's walk over instead of resuming it.
+		this.syncCursorNote();
 		if (onlyStale && !this.stale) return;
 		if (!this.containerEl.isShown()) {
 			this.stale = true;
@@ -291,6 +296,7 @@ export class ProsePanelView extends ItemView {
 		const offsets = analysis.marks.filter((mark) => mark.rule === rule).map((mark) => mark.from);
 		if (offsets.length === 0) return;
 		// The modulo keeps the cursor valid on its own as the user edits and the count moves.
+		this.syncCursorNote();
 		const next = ((this.ruleCursor.get(rule) ?? -1) + 1) % offsets.length;
 		this.ruleCursor.set(rule, next);
 		this.plugin.revealOffset(offsets[next]);
@@ -306,9 +312,22 @@ export class ProsePanelView extends ItemView {
 		const offsets = echoCache.get(analysis)?.find((echo) => echo.term === term)?.offsets ?? [];
 		if (offsets.length === 0) return;
 		const key = `echo:${term}`;
+		this.syncCursorNote();
 		const next = ((this.ruleCursor.get(key) ?? -1) + 1) % offsets.length;
 		this.ruleCursor.set(key, next);
 		this.plugin.revealOffset(offsets[next]);
+	}
+
+	/**
+	 * Forget the walk positions when the active note changed: one click in note A used to make
+	 * the first click in note B land on B's SECOND mark.
+	 */
+	private syncCursorNote(): void {
+		const path = this.plugin.currentNotePath();
+		if (path !== this.cursorNote) {
+			this.ruleCursor.clear();
+			this.cursorNote = path;
+		}
 	}
 
 	/** Register a click target and return the index to stamp on the row. */

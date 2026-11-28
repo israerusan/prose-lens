@@ -32,6 +32,10 @@ function mount(
 	});
 	const revealed: number[] = [];
 	const plugin = {
+		notePath: "A.md" as string | null,
+		currentNotePath(): string | null {
+			return this.notePath;
+		},
 		settings,
 		currentAnalysis: () => analysis,
 		currentBaseline: () => snapshot(analyze("Tiny.").stats),
@@ -41,7 +45,7 @@ function mount(
 	// The real view, unmodified.
 	const view = new ProsePanelView({} as never, plugin as never);
 	void view.onOpen();
-	return { view, root: view.contentEl as unknown as FakeEl, revealed, analysis };
+	return { view, root: view.contentEl as unknown as FakeEl, revealed, analysis, plugin };
 }
 
 // --- the rhythm map is the free headline feature and it must actually render -------------------
@@ -124,6 +128,37 @@ function mount(
 	for (let i = 2; i < weasels.length; i++) row.click();
 	row.click();
 	assert.equal(revealed[revealed.length - 1], weasels[0], "the walk cycles back to the first");
+}
+
+// --- 1.1.4: the walk restarts in a different note -----------------------------------------------
+{
+	const { view, root, revealed, analysis, plugin } = mount({ isPro: false });
+	const weasels = analysis.marks.filter((mark) => mark.rule === "weasel").map((mark) => mark.from);
+	let row = root.find(
+		(el) => el.hasClass("pl-legend-row") && el.text().startsWith("Weasel words")
+	);
+	assert.ok(row, "the weasel row exists");
+	row.click();
+	plugin.notePath = "B.md";
+	row.click();
+	assert.deepEqual(revealed, [weasels[0], weasels[0]], "the first click in another note lands on its first mark");
+	row.click();
+	assert.equal(revealed[2], weasels[1], "and then walks on within that note");
+
+	// A -> B -> A without clicking in B: the panel re-renders on each switch and resets.
+	plugin.notePath = "A.md";
+	view.requestRender();
+	plugin.notePath = "B.md";
+	view.requestRender();
+	plugin.notePath = "A.md";
+	view.requestRender();
+	// The render rebuilt the panel, so find the row again.
+	row = root.find(
+		(el) => el.hasClass("pl-legend-row") && el.text().startsWith("Weasel words")
+	);
+	assert.ok(row, "the weasel row is rebuilt");
+	row.click();
+	assert.equal(revealed[3], weasels[0], "returning to a note starts its walk over");
 }
 
 // --- a rule the user switched off is not in the legend --------------------------------------------

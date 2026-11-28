@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.4] - 2026-11-28
+
+Fixes from an outside-model review (Grok, Copilot, Codex).
+
+### Fixed
+- **Settings synced from another device are no longer overwritten.** Prose Lens read
+  `data.json` only at startup, so the next toggle (or renaming a muted note) wrote its stale
+  copy back and dropped a license key, ignore list or mute added elsewhere. It now reloads
+  when Obsidian reports the file changed (Obsidian 1.5.7+), and an open settings tab shows
+  the new values.
+- **"Click to walk" starts over in each note.** The panel kept its place per rule across
+  notes, so the first click on a rule in a new note jumped to its second mark.
+- **Closing or deleting a note clears its grade.** When the last tab of a note closed and a
+  non-note view took focus, the status bar and panel kept showing the closed note's numbers.
+
 ## [1.1.3] - 2026-11-26
 
 Hardening from adversarial review rounds with two outside models. Every fix has a regression

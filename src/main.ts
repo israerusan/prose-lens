@@ -101,6 +101,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	/** Opening state per note, for the Pro revision delta. Session-scoped, never persisted. */
 	private baselines = new Map<string, Baseline>();
 	private saveTimer: number | null = null;
+	private settingTab: ProseLensSettingTab | null = null;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -195,7 +196,8 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		this.registerEvent(this.app.workspace.on("layout-change", () => this.refreshPanels(true)));
 		this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.refreshPanels(true)));
 
-		this.addSettingTab(new ProseLensSettingTab(this));
+		this.settingTab = new ProseLensSettingTab(this);
+		this.addSettingTab(this.settingTab);
 
 		// Inside onLayoutReady, never in onload: opening a leaf while the workspace is still
 		// assembling fights Obsidian for the layout, and it is one of the things plugin review
@@ -255,6 +257,32 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 			this.saveTimer = null;
 		}
 		await this.saveData(this.settings);
+		this.applySettings();
+	}
+
+	/**
+	 * Obsidian calls this when `data.json` changed on disk underneath the plugin — Sync, or
+	 * another device. Without it the stale in-memory copy was written back on the next save
+	 * (any toggle, or renaming a muted note) and silently dropped the other device's license
+	 * key, ignore list or mutes. A local edit still waiting on its debounce is newer than what
+	 * arrived, so it wins. (Obsidian 1.5.7+; older versions never call it.)
+	 */
+	async onExternalSettingsChange(): Promise<void> {
+		if (this.saveTimer !== null) return;
+		const loaded = normalizeSettings(await this.loadData());
+		// Re-checked after the read: an edit made while it was in flight is newer still.
+		if (this.saveTimer !== null) return;
+		this.settings = loaded;
+		await this.refreshLicense();
+		this.applySettings();
+		// An open settings tab still showed the old values, and one nudge of a control would
+		// have saved them back over what just arrived. (A pending save returned above, so no
+		// input is mid-keystroke here.)
+		if (this.settingTab?.containerEl.isConnected) this.settingTab.display();
+	}
+
+	/** Push the current settings to the editors, the status bar and the panels. */
+	private applySettings(): void {
 		// Only a change an editor can see re-runs the editors. Toggling the status bar, hiding
 		// the Pro sections, the welcome flag and every keystroke of a not-yet-valid license key
 		// used to make every open note re-analyse itself in full.
@@ -389,6 +417,11 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		return path !== null && this.settings.mutedPaths.includes(path);
 	}
 
+	/** The note the panel describes — the most recent active file, even while the panel has focus. */
+	currentNotePath(): string | null {
+		return this.app.workspace.getActiveFile()?.path ?? null;
+	}
+
 	currentAnalysis(): Analysis | null {
 		return this.activeAnalysis;
 	}
@@ -505,6 +538,19 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		}
 		for (const path of [...this.skips.keys()]) {
 			if (!open.has(path)) this.skips.delete(path);
+		}
+		// The published state can outlive its note: closing the note's last tab (or deleting
+		// it) while a non-note view takes focus fires no file-open, so the status bar and panel
+		// kept showing the dead note's grade. Clear it once its note is open nowhere.
+		const activePath = this.app.workspace.getActiveFile()?.path ?? null;
+		if (
+			(this.activeAnalysis !== null || this.activeSkip !== null) &&
+			(activePath === null || !open.has(activePath))
+		) {
+			this.activeAnalysis = null;
+			this.activeSkip = null;
+			this.statusBar?.render(null, this.settings.showStatusBar, null);
+			this.refreshPanels();
 		}
 	}
 
