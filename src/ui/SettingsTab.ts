@@ -4,6 +4,9 @@ import { BOUNDS, RULE_LABELS, SENTENCE_THRESHOLD_GAP } from "../settings";
 import { createExternalLink } from "./links";
 import { PRO_PRICE_LABEL, PRO_UNLOCK_SUMMARY, PRODUCT_NAME, PURCHASE_URL } from "../product";
 
+/** The licence field's placeholder, which also finds it again after a redraw. */
+const LICENSE_PLACEHOLDER = "Paste your license key";
+
 export class ProseLensSettingTab extends PluginSettingTab {
 	constructor(private plugin: ProseLensPlugin) {
 		super(plugin.app, plugin);
@@ -99,7 +102,7 @@ export class ProseLensSettingTab extends PluginSettingTab {
 			)
 			.addText((text) =>
 				text
-					.setPlaceholder("Paste your license key")
+					.setPlaceholder(LICENSE_PLACEHOLDER)
 					.setValue(this.plugin.settings.licenseKey)
 					.onChange((value) => {
 						this.plugin.settings.licenseKey = value;
@@ -120,7 +123,7 @@ export class ProseLensSettingTab extends PluginSettingTab {
 							const caret = [input.selectionStart, input.selectionEnd];
 							this.display();
 							if (!hadFocus) return;
-							const next = this.containerEl.querySelector<HTMLInputElement>(`input[placeholder="Paste your license key"]`);
+							const next = this.containerEl.querySelector<HTMLInputElement>(`input[placeholder="${LICENSE_PLACEHOLDER}"]`);
 							if (!next) return;
 							next.focus();
 							if (caret[0] !== null && caret[1] !== null) next.setSelectionRange(caret[0], caret[1]);

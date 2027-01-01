@@ -89,10 +89,10 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
 - No first-run welcome after a settings recovery.
 - **Sentences no longer break after a title or an initial.** "Then Mr. Kelly
   walked…" was two sentences, and "J. R. R. Tolkien" four, which lowered the
-  grade and cut long-sentence marks short; titles (Mr., Dr., Prof.), e.g.,
-  St. Paul, the U.S. Army, Fig. 3 and initials now stay inside their sentence,
-  while a sentence that really ends on Jr., Elm St., the U.S. or a letter
-  ("plan A.") still ends.
+  grade and cut long-sentence marks short. Titles (Mr., Dr., Prof.), e.g.,
+  "at St. Paul's", Fig. 3 and initials now stay inside their sentence; a
+  sentence that ends on a time (3 p.m.), a unit (40 ms), Jr., Elm St., the U.S.
+  or a letter ("plan A.") still ends there.
 - **The license field keeps focus** when a keystroke turns Pro off (the tab
   redraws around it).
 - **Walking marks with a hotkey** shows each mark's notice for its full time;

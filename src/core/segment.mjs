@@ -155,77 +155,68 @@ function sentenceSpans(chunk) {
 }
 
 /**
- * Words whose period never ends a sentence: titles before a name, and abbreviations that are
- * always followed by more of it. Not "etc.", "Inc." or "Co.", which often do end one; "Jr.",
- * "St." and initialisms ("U.S.") go by the word after them (see endsInAbbreviation).
+ * Titles before a name, in their title-cased form only: "Mr. Kelly", "Dr. Alvarez". Matched
+ * exactly, so "40 ms.", "one more rep." or "I have MS." still end their sentence.
  */
-const ABBREVIATIONS = new Set([
-	"mr", "mrs", "ms", "mx", "dr", "prof", "rev", "hon", "gen", "col", "capt", "lt", "sgt", "gov",
-	"sen", "rep", "pres", "vs", "cf", "approx", "e.g", "i.e",
+const TITLES = new Set([
+	"Mr", "Mrs", "Ms", "Mx", "Dr", "Prof", "Rev", "Hon", "Gen", "Col", "Capt", "Lt", "Sgt", "Gov",
+	"Sen", "Rep", "Pres",
 ]);
 
-/** Saint, Mount, Fort before a name ("St. Paul's"), but a street after one ("Elm St. The …"). */
-const PLACE_TITLES = new Set(["st", "mt", "ft"]);
-
-/** Name suffixes, which end a sentence as often as not. */
-const SUFFIXES = new Set(["jr", "sr"]);
+/** Lowercase abbreviations that are always followed by more of the sentence. */
+const INLINE = new Set(["e.g", "i.e", "vs", "cf", "approx"]);
 
 /** Only before a number: "Fig. 3", "No. 5", "Vol. 2"; "I said no." ends a sentence. */
-const NUMBERED = new Set(["fig", "figs", "no", "nos", "vol", "ch"]);
-
-/**
- * Words that open a new sentence after an initial-like letter ("plan A. It failed."): the
- * letter ended that sentence. Before any other capitalised word the letter is an initial
- * ("I met J. Tolkien").
- */
-const SENTENCE_OPENERS = new Set([
-	"a", "an", "the", "i", "it", "its", "he", "she", "we", "they", "you", "this", "that", "these",
-	"those", "there", "then", "but", "and", "or", "so", "yet", "if", "when", "while", "after",
-	"before", "in", "on", "at", "for", "with", "as", "my", "our", "his", "her", "their", "your",
-	"now", "here", "what", "why", "how", "no", "yes", "not", "all", "some", "each", "every",
-]);
+const NUMBERED = new Set(["Fig", "Figs", "fig", "figs", "No", "Nos", "no", "nos", "Vol", "vol", "Ch", "ch"]);
 
 /**
  * ICU (and the regex fallback) end a sentence at every period before a capital: "Then Mr." /
  * "Kelly walked …", "J." / "R." / "R." / "Tolkien". The grade, sentence lengths, long-sentence
- * marks, focus mode and the rhythm map all counted those pieces as sentences. A span ending in
- * a known abbreviation, or in one capital initial, is joined to the span after it.
+ * marks, focus mode and the rhythm map all counted those pieces as sentences. A span is joined
+ * to the next only when its ending is surely no sentence end (see endsInAbbreviation); anything
+ * ambiguous keeps ICU's split, since a false join hides a whole sentence boundary (and the
+ * adverb rule then reads the next sentence's "Finally" as a name).
+ *
+ * Only the joined sentence's last characters are checked: the whole of it, re-read per join,
+ * made a paragraph of "J. J. J. …" quadratic (44 s for 160k characters).
  */
 function joinAbbreviations(chunk, spans) {
 	const joined = [];
 	for (const span of spans) {
 		const last = joined[joined.length - 1];
-		if (last && endsInAbbreviation(chunk.slice(last.from, last.to), chunk.slice(span.from, span.to))) last.to = span.to;
-		else joined.push({ ...span });
+		if (last && endsInAbbreviation(chunk.slice(Math.max(last.from, last.to - 80), last.to), chunk.slice(span.from, Math.min(span.to, span.from + 40)))) {
+			last.to = span.to;
+		} else joined.push({ ...span });
 	}
 	return joined;
 }
 
+/**
+ * Whether `sentence` ends in a period that is surely not a sentence end, given the start of
+ * the `next` one. Joined: a title ("Mr."), an inline abbreviation ("e.g."), "Fig."/"No." before
+ * a number, "St."/"Mt."/"Ft." before a capitalised name and not after one ("at St. Paul's", not
+ * "Elm St. The house"), and an initial that starts its sentence, follows a capitalised word, or
+ * comes before another initial ("J. R. R. Tolkien", "George R. R. Martin", "met J. R. R. …").
+ * Left split, as accepted misses: "The U.S. Army", "Old St. Paul", "I met J. Tolkien", and
+ * "Type A. Then" (joined).
+ */
 function endsInAbbreviation(sentence, next) {
-	const m = /(?:^|[\s(["'\u201c\u2018])([A-Za-z]+(?:\.[A-Za-z]+)*)\.\s*$/.exec(sentence);
+	const m = /(?:^|[\s(["'“‘])([A-Za-z]+(?:\.[A-Za-z]+)*)\.\s*$/.exec(sentence);
 	if (!m) return false;
 	const word = m[1];
-	const lower = word.toLowerCase();
 	const before = sentence.slice(0, m.index + m[0].indexOf(word)).trimEnd();
 	const prev = /(\S+)$/.exec(before)?.[1];
-	const nextWord = /^\s*([^\s]+)/.exec(next)?.[1] ?? "";
-	// Before a capitalised word that does not usually open a sentence ("Paul", "Army",
-	// "Senator"): the period was inside the sentence. Before "The", "He", "It": it ended it.
-	const beforeName = /^[A-Z]/.test(nextWord) && !SENTENCE_OPENERS.has(nextWord.replace(/[^A-Za-z]/g, "").toLowerCase());
+	const nextWord = /^\s*(\S+)/.exec(next)?.[1] ?? "";
 	if (word.length === 1) {
-		// An initial: "J. R. R. Tolkien", "George R. R. Martin", "I met J. Tolkien". Not "plan A."
-		// or "vitamin C." ending a sentence: after a lowercase word, the letter is an initial only
-		// before another initial or a word that does not usually open a sentence.
 		if (word < "A" || word > "Z") return false;
 		if (prev === undefined || /^[A-Z]/.test(prev)) return true;
-		if (/^[A-Z]\.$/.test(nextWord)) return true;
-		return beforeName;
+		return /^[A-Z]\.$/.test(nextWord);
 	}
-	if (ABBREVIATIONS.has(lower)) return true;
-	// Saint or street ("Old St. Paul", "Elm St. The house"), a suffix ("King Jr. He spoke"), a
-	// dotted initialism ("The U.S. Army", "in the U.S. It is"): by the word after it.
-	if (PLACE_TITLES.has(lower) || SUFFIXES.has(lower) || /^[A-Za-z](?:\.[A-Za-z])+$/.test(word)) return beforeName;
-	if (NUMBERED.has(lower)) return /^\d/.test(nextWord);
+	if (TITLES.has(word) || INLINE.has(word)) return true;
+	if (NUMBERED.has(word)) return /^\d/.test(nextWord);
+	if (word === "St" || word === "Mt" || word === "Ft") {
+		return (prev === undefined || !/^[A-Z]/.test(prev)) && /^[A-Z]/.test(nextWord);
+	}
 	return false;
 }
 
