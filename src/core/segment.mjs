@@ -156,8 +156,8 @@ function sentenceSpans(chunk) {
 
 /**
  * Words whose period never ends a sentence: titles before a name, and abbreviations that are
- * always followed by more of it. Not "etc.", "Inc.", "Co.", "Jr." or "Sr.", which often do
- * end one ("I met Martin Luther King Jr. He spoke.").
+ * always followed by more of it. Not "etc.", "Inc." or "Co.", which often do end one; "Jr.",
+ * "St." and initialisms ("U.S.") go by the word after them (see endsInAbbreviation).
  */
 const ABBREVIATIONS = new Set([
 	"mr", "mrs", "ms", "mx", "dr", "prof", "rev", "hon", "gen", "col", "capt", "lt", "sgt", "gov",
@@ -166,6 +166,9 @@ const ABBREVIATIONS = new Set([
 
 /** Saint, Mount, Fort before a name ("St. Paul's"), but a street after one ("Elm St. The …"). */
 const PLACE_TITLES = new Set(["st", "mt", "ft"]);
+
+/** Name suffixes, which end a sentence as often as not. */
+const SUFFIXES = new Set(["jr", "sr"]);
 
 /** Only before a number: "Fig. 3", "No. 5", "Vol. 2"; "I said no." ends a sentence. */
 const NUMBERED = new Set(["fig", "figs", "no", "nos", "vol", "ch"]);
@@ -206,6 +209,9 @@ function endsInAbbreviation(sentence, next) {
 	const before = sentence.slice(0, m.index + m[0].indexOf(word)).trimEnd();
 	const prev = /(\S+)$/.exec(before)?.[1];
 	const nextWord = /^\s*([^\s]+)/.exec(next)?.[1] ?? "";
+	// Before a capitalised word that does not usually open a sentence ("Paul", "Army",
+	// "Senator"): the period was inside the sentence. Before "The", "He", "It": it ended it.
+	const beforeName = /^[A-Z]/.test(nextWord) && !SENTENCE_OPENERS.has(nextWord.replace(/[^A-Za-z]/g, "").toLowerCase());
 	if (word.length === 1) {
 		// An initial: "J. R. R. Tolkien", "George R. R. Martin", "I met J. Tolkien". Not "plan A."
 		// or "vitamin C." ending a sentence: after a lowercase word, the letter is an initial only
@@ -213,10 +219,12 @@ function endsInAbbreviation(sentence, next) {
 		if (word < "A" || word > "Z") return false;
 		if (prev === undefined || /^[A-Z]/.test(prev)) return true;
 		if (/^[A-Z]\.$/.test(nextWord)) return true;
-		return /^[A-Z]/.test(nextWord) && !SENTENCE_OPENERS.has(nextWord.replace(/[^A-Za-z]/g, "").toLowerCase());
+		return beforeName;
 	}
 	if (ABBREVIATIONS.has(lower)) return true;
-	if (PLACE_TITLES.has(lower)) return prev === undefined || !/^[A-Z]/.test(prev);
+	// Saint or street ("Old St. Paul", "Elm St. The house"), a suffix ("King Jr. He spoke"), a
+	// dotted initialism ("The U.S. Army", "in the U.S. It is"): by the word after it.
+	if (PLACE_TITLES.has(lower) || SUFFIXES.has(lower) || /^[A-Za-z](?:\.[A-Za-z])+$/.test(word)) return beforeName;
 	if (NUMBERED.has(lower)) return /^\d/.test(nextWord);
 	return false;
 }

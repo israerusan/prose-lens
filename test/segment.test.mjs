@@ -80,6 +80,9 @@ assert.ok(Date.now() - started < 5000, "segmentation of a large document must no
 	assert.equal(count("We met at St. Paul's today. Then left."), 2);
 	assert.equal(count("See Fig. 3 below. Done."), 2);
 	assert.equal(count("I said no. Then we left."), 2);
+	assert.equal(count("The U.S. Army arrived before dawn."), 1);
+	assert.equal(count("I live in the U.S. It is big."), 2);
+	assert.equal(count("We visited Old St. Paul in London yesterday."), 1);
 	assert.equal(count("See e.g. the appendix, or Fig. 3 there. Done."), 2);
 	// A sentence that really ends on one still ends.
 	assert.equal(count("We tried plan A. It failed."), 2);
