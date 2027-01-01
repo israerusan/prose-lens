@@ -382,4 +382,11 @@ function mask(text) {
 	assert.ok(!unclosed.some((w) => w.includes("quickly")), JSON.stringify(unclosed));
 }
 
+// Round 13: a `](` with no label before it zones nothing.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	assert.ok(!words(maskText("<!-- ](foo-->$quickly$) carefully.")).some((w) => w.includes("quickly")));
+	assert.deepEqual(words(maskText("See [a](x?$id=1) then $m$ ok.")), ["See", "a", "then", "ok."]);
+}
+
 console.log("mask-hardening: ok");

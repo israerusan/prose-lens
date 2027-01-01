@@ -1075,9 +1075,18 @@ function linkTailEnd(text, at) {
  */
 export function urlZones(text) {
 	const zones = new Uint8Array(text.length);
+	// The latest `[` on this line with no `]` since: a `](` is a link start only after a label,
+	// as maskMarkdownLinks requires (`[label](`, the label up to 300 characters). Without it,
+	// `<!-- ](foo-->$x$)` zoned the math after a comment as a destination.
+	let labelOpen = -1;
 	for (let i = 0; i < text.length; i++) {
 		const c = text[i];
+		if (c === "\n") labelOpen = -1;
+		else if (c === "[") labelOpen = i;
 		if (c === "]" && text[i + 1] === "(") {
+			const labelled = labelOpen !== -1 && i - labelOpen <= 301;
+			labelOpen = -1;
+			if (!labelled) continue;
 			const { destEnd, end } = readLink(text, i + 2);
 			if (end !== -1) zones.fill(1, i + 2, destEnd);
 			// Past what was read either way: rescanning it from inside was quadratic.
