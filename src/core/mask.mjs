@@ -73,7 +73,10 @@ export function maskText(text) {
 	for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
 
 	maskFrontmatter(text, out);
-	maskFencedCode(text, out);
+	// Where URLs are, once, from the raw note: both the block pass and the inline pass read a
+	// `$` inside one as a character, never as the opening of math.
+	const zones = urlZones(text);
+	maskFencedCode(text, out, zones);
 	maskLineKinds(text, out);
 
 	// Every later pass scans what is LEFT, not the raw note. A `<!--`, a `$$` or a stray
@@ -89,7 +92,7 @@ export function maskText(text) {
 		maskTagsAndRefs,
 		maskEmphasis,
 	];
-	for (const pass of passes) pass(toText(out), out);
+	for (const pass of passes) pass(toText(out), out, zones);
 
 	return toText(out);
 }
@@ -169,12 +172,12 @@ function maskFrontmatter(text, out) {
  *     which real prose was linted as code and the actual closer opened a phantom fence
  *     that blanked the rest of the note.
  */
-function maskFencedCode(text, out) {
+function maskFencedCode(text, out, zones) {
 	let open = null; // { char, length, depth, indent }
 	/** Content column of the list item the current lines belong to, or -1 outside a list. */
 	let itemContent = -1;
 	let prevBlank = true;
-	const comments = new CommentScanner(text, out);
+	const comments = new CommentScanner(text, out, zones);
 	const lines = lineRanges(text);
 
 	for (let index = 0; index < lines.length; index++) {
@@ -251,9 +254,9 @@ function maskFencedCode(text, out) {
 		const end = comments.scan(from + start, to);
 		if (end > to) {
 			// The spanned lines are skipped, but the list they sit in is tracked through them: it
-			// ends only if one of them is an unindented line, as anywhere else. Reset whenever a
-			// comment, `$$` block or wrapped code span spanned lines, a fence opened later in the
-			// item became a root fence and, still unclosed, hid every paragraph after the list.
+			// ends only if one of them is an unindented line, as anywhere else. (Resetting on every
+			// spanned block made a later item fence a root fence that, still unclosed, hid every
+			// paragraph after the list.)
 			while (index + 1 < lines.length && lines[index + 1].from <= end) {
 				index++;
 				if (itemContent < 0) continue;
@@ -278,9 +281,11 @@ function maskFencedCode(text, out) {
  * note holds.
  */
 class CommentScanner {
-	constructor(text, out) {
+	constructor(text, out, zones) {
 		this.text = text;
 		this.out = out;
+		/** 1 where a link destination or bare URL sits (urlZones). */
+		this.zones = zones;
 		/** Per backtick-run length: the position from which no closing run of that length exists. */
 		this.noCloser = new Map();
 		this.dead = { "%%": false, "<!--": false, $$: false };
@@ -327,6 +332,11 @@ class CommentScanner {
 				// `$$` is display math, a lone `$` is inline math (currency rules included).
 				if (this.out[i] === SPACE || isEscaped(text, i)) {
 					i++;
+					continue;
+				}
+				if (this.zones[i]) {
+					// Inside a URL: a character, as in maskInlineCode.
+					i += text[i + 1] === "$" ? 2 : 1;
 					continue;
 				}
 				if (text[i + 1] === "$") {
@@ -828,7 +838,7 @@ function maskLineKinds(text, out) {
  * is not whitespace, and the span stays on one line within 500 characters. "It cost $5 and
  * the report was written for $10" is prose throughout.
  */
-function maskInlineCode(text, out) {
+function maskInlineCode(text, out, zones) {
 	/** @type {Array<{start: number, length: number, paragraph: number, line: number, key: number, closes?: number, opens: boolean, canClose?: boolean, block?: boolean}>} */
 	const runs = [];
 	let paragraph = 0;
@@ -846,31 +856,13 @@ function maskInlineCode(text, out) {
 			i += 2;
 			continue;
 		}
-		if (char === "]" && text[i + 1] === "(") {
-			// A link destination is a URL, not prose: a `$` in `(https://x.test/$id)` paired with
-			// the next math on the line and hid the words between. Stepped over whole when it
-			// closes on this line and holds no backtick (which could belong to a code span).
-			let close = i + 2;
-			while (close < text.length && text[close] !== ")" && text[close] !== "\n" && text[close] !== "`") close++;
-			if (text[close] === ")") {
-				i = close + 1;
-				continue;
-			}
-		}
-		if ((char === "h" || char === "H") && /^https?:\/\//i.test(text.slice(i, i + 8)) && !/[\w$]/.test(text[i - 1] ?? " ")) {
-			// A bare URL likewise: `https://…/me?$select=id` is one token, not the opening of math.
-			let stop = i;
-			while (stop < text.length && !/[\s`]/.test(text[stop])) stop++;
-			i = stop;
-			continue;
-		}
 		if (char === "$" && isEscaped(text, i)) {
 			// `\$` is a literal dollar: it neither opens nor closes inline or display math.
 			i += 1;
 			continue;
 		}
 		if (char === "$" && text[i + 1] === "$") {
-			runs.push({ start: i, length: 2, paragraph, line, key: -3, opens: true, block: true });
+			if (!zones[i]) runs.push({ start: i, length: 2, paragraph, line, key: -3, opens: true, block: true });
 			i += 2;
 			continue;
 		}
@@ -883,7 +875,9 @@ function maskInlineCode(text, out) {
 				paragraph,
 				line,
 				key: -5,
-				opens: after !== undefined && !/[\s\d]/.test(after),
+				// In a URL (`?$select=`) a `$` is a character: as an opener it paired with the next
+				// math on the line and hid the prose between. It may still close math.
+				opens: !zones[i] && after !== undefined && !/[\s\d]/.test(after),
 				canClose: before !== undefined && !/\s/.test(before),
 			});
 			i += 1;
@@ -996,6 +990,49 @@ function opensFenceLine(text, start) {
 		blank();
 	}
 	return fenceAt(text, k) !== null;
+}
+
+/**
+ * 1 at every offset inside a link destination (`](…)`, balanced parentheses and backslash
+ * escapes honoured, up to a space or the closing paren) or a bare URL (`http://`, `https://`,
+ * `www.`, to the next space, backtick or angle bracket). Only `$` consults it: every other
+ * delimiter inside a URL keeps its meaning, so a comment or formula around one still closes.
+ */
+function urlZones(text) {
+	const zones = new Uint8Array(text.length);
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i];
+		if (c === "]" && text[i + 1] === "(") {
+			let depth = 0;
+			let j = i + 2;
+			for (; j < text.length; j++) {
+				const d = text[j];
+				if (d === "\\") {
+					j++;
+					continue;
+				}
+				if (d === "\n" || d === " " || d === "\t") break;
+				if (d === "(") depth++;
+				else if (d === ")") {
+					if (depth === 0) break;
+					depth--;
+				}
+			}
+			zones.fill(1, i + 2, Math.min(j, text.length));
+			i = j - 1;
+			continue;
+		}
+		if ((c === "h" || c === "H" || c === "w" || c === "W") && (i === 0 || !/[\w$]/.test(text[i - 1]))) {
+			const head = text.slice(i, i + 8).toLowerCase();
+			if (head.startsWith("http://") || head.startsWith("https://") || head.startsWith("www.")) {
+				let j = i;
+				while (j < text.length && !/[\s`<>]/.test(text[j])) j++;
+				zones.fill(1, i, j);
+				i = j - 1;
+			}
+		}
+	}
+	return zones;
 }
 
 /** Whether only indentation or blockquote markers precede `index` on its line. */

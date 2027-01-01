@@ -41,11 +41,6 @@ function isSpace(code: number): boolean {
 	return code === 32 || code === 9 || code === 10 || code === 13;
 }
 
-/**
- * Whether source[k] starts an embed the paint must split around: a code span, math, or a
- * comment (`%%`, `<!--`). A lone `%` (a URL's `%20`) or `<` (an `<em>` tag) is markup
- * inside the sentence, and splitting there gave it a second "starts here" bar.
- */
 /** The `>` closing the HTML tag at `k`, stepping over quoted attribute values (`title="a > b"`), or -1. */
 function tagEnd(source: string, k: number, limit: number): number {
 	let quote = 0;
@@ -59,6 +54,11 @@ function tagEnd(source: string, k: number, limit: number): number {
 	return -1;
 }
 
+/**
+ * Whether source[k] starts an embed the paint must split around: a code span, math, or a
+ * comment (`%%`, `<!--`). A lone `%` (a URL's `%20`) or `<` (an `<em>` tag) is markup
+ * inside the sentence, and splitting there gave it a second "starts here" bar.
+ */
 function opensEmbed(source: string, k: number): boolean {
 	const code = source.charCodeAt(k);
 	if (code === 96 || code === 36) return true;

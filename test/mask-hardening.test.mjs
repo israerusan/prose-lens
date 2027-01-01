@@ -273,4 +273,36 @@ function mask(text) {
 	assert.ok(bare.includes("really") && bare.includes("works."), JSON.stringify(bare));
 }
 
+// Round 8: a `$` in a URL is a character in both passes; every other delimiter in a URL keeps
+// its meaning.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const afterComment = words(maskText("https://a.test/$foo <!-- https://b.test/$bar\n```\nhidden\n-->\nClearly visible prose."));
+	assert.ok(afterComment.includes("Clearly") && !afterComment.includes("hidden"), JSON.stringify(afterComment));
+	const comment = words(maskText("%% see https://example.com/%% Clearly prose."));
+	assert.ok(comment.includes("Clearly") && !comment.includes("see"), JSON.stringify(comment));
+	const formula = words(maskText("$x + https://example.com/$ Clearly prose."));
+	assert.ok(formula.includes("Clearly") && !formula.includes("x"), JSON.stringify(formula));
+	const www = words(maskText("See www.example.com/$select=x then clearly here $y$ after."));
+	assert.ok(www.includes("clearly") && www.includes("after."), JSON.stringify(www));
+	const parens = words(maskText("[x](https://example.com/a(b)?$id=1) clearly here $y$ after."));
+	assert.ok(parens.includes("clearly") && parens.includes("after."), JSON.stringify(parens));
+}
+
+// Round 8 (Claude): a URL touching a comment's closer leaves the closer a closer.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const cases = [
+		["Visible one. %%see https://x.test/page%% Visible two.\n\nLater para. %%secret note%% Tail words.", ["two.", "Later", "Tail"], ["secret", "see"]],
+		["Shown. <!--https://x.test/a--> Also shown.", ["Shown.", "Also", "shown."], ["<!--"]],
+		["<!-- src https://x.test/page--> Visible two.\n\nTail prose. <!-- hidden -->", ["two.", "Tail", "prose."], ["hidden", "src"]],
+		["A https://a.test/?$x=1 %% note https://b.test/?$y=2\n```\n%% after words.\n\nSecond paragraph prose here.", ["after", "Second", "here."], ["note"]],
+	];
+	for (const [src, keep, drop] of cases) {
+		const w = words(maskText(src));
+		for (const k of keep) assert.ok(w.includes(k), `${JSON.stringify(src)} keeps ${k}: ${JSON.stringify(w)}`);
+		for (const x of drop) assert.ok(!w.some((v) => v.includes(x)), `${JSON.stringify(src)} hides ${x}: ${JSON.stringify(w)}`);
+	}
+}
+
 console.log("mask-hardening: ok");
