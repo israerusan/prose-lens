@@ -113,6 +113,11 @@ assert.ok(Date.now() - started < 5000, "segmentation of a large document must no
 		["1. Then Dr. Lee arrived.", 1],
 		["> Ask Dr. Nearly about it.", 1],
 		["**Then** Dr. Lee arrived.", 1],
+		// after a glued dash or slash
+		["The CEO—Mr. Smith—resigned.", 1],
+		["She thanked her doctor—Dr. Lee—for the care.", 1],
+		["Some languages—e.g. Python—are slow.", 1],
+		["Dear Mr./Ms. Jones, hello.", 1],
 	]) assert.equal(count(text), n, text);
 	// A hard-wrapped line that starts with an initial is still the same sentence.
 	assert.equal(count("Most readers first meet the genre through the books of\nJ. R. R. Tolkien, whose maps and languages still set\nthe standard that later writers are measured against."), 1);

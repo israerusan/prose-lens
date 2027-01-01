@@ -214,7 +214,8 @@ const PLACE_OR_TITLE = new Set(["St", "Mt", "Ft", "Dr"]);
  * "40 ms. The", "King Jr. Later".
  */
 function endsInAbbreviation(sentence, next, whole) {
-	const m = /(?:^|[\s(["'“‘])([A-Za-z]+(?:\.[A-Za-z]+)*)\.\s*$/.exec(sentence);
+	// After a glued dash or slash too ("The CEO—Mr. Smith—resigned", "Mr./Ms. Jones").
+	const m = /(?:^|[\s(["'“‘—–/])([A-Za-z]+(?:\.[A-Za-z]+)*)\.\s*$/.exec(sentence);
 	if (!m) return false;
 	const word = m[1];
 	const before = sentence.slice(0, m.index + m[0].indexOf(word)).trimEnd();
