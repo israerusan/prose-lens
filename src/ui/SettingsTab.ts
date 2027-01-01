@@ -108,8 +108,22 @@ export class ProseLensSettingTab extends PluginSettingTab {
 						// input the user is typing into. Coalesced, because each save bumps the epoch
 						// and every epoch bump re-analyses every open note.
 						void this.plugin.refreshLicense(true, true).then((flipped) => {
-							if (flipped) this.display();
-							else this.renderLicenseStatus(status);
+							if (!flipped) {
+								this.renderLicenseStatus(status);
+								return;
+							}
+							// The tab changes shape with Pro, so it is rebuilt; the field being typed in goes
+							// with it. Focus and the caret go back into the new one, or the next keystrokes
+							// (a Backspace that made the key stop verifying) went nowhere.
+							const input = text.inputEl;
+							const hadFocus = input.ownerDocument.activeElement === input;
+							const caret = [input.selectionStart, input.selectionEnd];
+							this.display();
+							if (!hadFocus) return;
+							const next = this.containerEl.querySelector<HTMLInputElement>(`input[placeholder="Paste your license key"]`);
+							if (!next) return;
+							next.focus();
+							if (caret[0] !== null && caret[1] !== null) next.setSelectionRange(caret[0], caret[1]);
 						});
 					})
 			);

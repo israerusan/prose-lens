@@ -149,9 +149,50 @@ function sentenceSpans(chunk) {
 		for (const part of seg.segment(chunk)) {
 			spans.push({ from: part.index, to: part.index + part.segment.length });
 		}
-		return spans;
+		return joinAbbreviations(chunk, spans);
 	}
-	return regexSentenceSpans(chunk);
+	return joinAbbreviations(chunk, regexSentenceSpans(chunk));
+}
+
+/**
+ * Words whose period does not end a sentence: titles before a name, and abbreviations that
+ * are followed by more of the sentence. Not "etc.", "Inc." or "Co.", which often do end one.
+ */
+const ABBREVIATIONS = new Set([
+	"mr", "mrs", "ms", "mx", "dr", "prof", "st", "sr", "jr", "rev", "hon", "gen", "col", "capt",
+	"lt", "sgt", "gov", "sen", "rep", "pres", "mt", "ft", "vs", "cf", "fig", "figs", "no", "nos",
+	"vol", "ch", "approx", "e.g", "i.e",
+]);
+
+/**
+ * ICU (and the regex fallback) end a sentence at every period before a capital: "Then Mr." /
+ * "Kelly walked …", "J." / "R." / "R." / "Tolkien". The grade, sentence lengths, long-sentence
+ * marks, focus mode and the rhythm map all counted those pieces as sentences. A span ending in
+ * a known abbreviation, or in one capital initial, is joined to the span after it.
+ */
+function joinAbbreviations(chunk, spans) {
+	const joined = [];
+	for (const span of spans) {
+		const last = joined[joined.length - 1];
+		if (last && endsInAbbreviation(chunk.slice(last.from, last.to))) last.to = span.to;
+		else joined.push({ ...span });
+	}
+	return joined;
+}
+
+function endsInAbbreviation(sentence) {
+	const m = /(?:^|[\s(["'\u201c\u2018])([A-Za-z]+(?:\.[A-Za-z]+)*)\.\s*$/.exec(sentence);
+	if (!m) return false;
+	const word = m[1];
+	if (word.length === 1) {
+		// An initial: "J. R. R. Tolkien", "George R. R. Martin": first in its sentence, or after a
+		// capitalised word or another initial. Not "plan A." or "vitamin C." ending a sentence.
+		if (word < "A" || word > "Z") return false;
+		const before = sentence.slice(0, m.index + m[0].indexOf(word)).trimEnd();
+		const prev = /(\S+)$/.exec(before)?.[1];
+		return prev === undefined || /^[A-Z]/.test(prev);
+	}
+	return ABBREVIATIONS.has(word.toLowerCase());
 }
 
 /** Fallback splitter: terminal punctuation followed by whitespace. */

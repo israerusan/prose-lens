@@ -165,7 +165,7 @@ export function analyze(text, options = {}) {
 			// opens a sentence is still marked: the rarer miss, and one right-click ignores.)
 			// A word that opens a quotation or follows a colon is capitalised for that reason
 			// (`He said, "Slowly, now."`, `Step one: Carefully remove…`), like a sentence start.
-			const looksLikeName = i > 0 && word.text[0] !== lower[0] && !opensClause(masked, text, word.from);
+			const looksLikeName = i > 0 && word.text[0] !== lower[0] && !opensClause(masked, source, word.from);
 			if (!matched && markAdverbs && !looksLikeName && lower.length >= 4 && lower.endsWith("ly") && !ADVERB_EXCEPTIONS.has(lower)) {
 				marks.push({
 					from: word.from,

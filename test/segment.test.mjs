@@ -65,4 +65,19 @@ assert.ok(hugeSentences.length >= 1);
 sentencesOf("a".repeat(50000));
 assert.ok(Date.now() - started < 5000, "segmentation of a large document must not hang");
 
+// --- a period after a title or an initial ends no sentence -------------------------------------
+{
+	const count = (t) => sentencesOf(t).length;
+	assert.equal(count("Then Mr. Kelly walked slowly to the door and Mrs. Beverly followed him."), 1);
+	assert.equal(count("The meeting with Dr. Alvarez and Prof. Nguyen ran long because St. Paul's was closed. Then we left."), 2);
+	assert.equal(count("J. R. R. Tolkien wrote it. It sold well."), 2);
+	assert.equal(count("George R. R. Martin wrote it. It sold."), 2);
+	assert.equal(count("See e.g. the appendix, or Fig. 3 there. Done."), 2);
+	// A sentence that really ends on one still ends.
+	assert.equal(count("We tried plan A. It failed."), 2);
+	assert.equal(count("Take vitamin C. It helps."), 2);
+	assert.equal(count("Bring apples, pears, etc. Then cook them."), 2);
+	assert.equal(sentencesOf("Then Mr. Kelly walked. Mrs. Beverly followed.")[1].text, "Mrs. Beverly followed.");
+}
+
 console.log("ok  segment.test.mjs");

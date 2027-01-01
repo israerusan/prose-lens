@@ -71,7 +71,7 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   type, instead of "Free tier active" beside a buy button. A paste of only
   spaces is treated as no key.
 - **Reading view:** panel rows scroll the rendered note; next/previous mark
-  reuses one notice instead of stacking them.
+  shows one notice at a time instead of stacking them.
 - **Keyboard, screen readers and contrast:** panel rows are keyboard buttons
   and keep focus while the panel updates as you type; the rhythm map is one tab
   stop, walked with the arrow keys, instead of up to 600, and keeps its place
@@ -87,6 +87,12 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
 - **The revision delta** has a doubled-words row, and uses the same rule names
   as settings.
 - No first-run welcome after a settings recovery.
+- **Sentences no longer break after a title or an initial.** "Then Mr. Kelly
+  walked…" was two sentences, and "J. R. R. Tolkien" four, which lowered the
+  grade and cut long-sentence marks short; Mr., Dr., Prof., St., e.g. and
+  initials now stay inside their sentence.
+- **The license field keeps focus** when a keystroke turns Pro off (the tab
+  redraws around it).
 - **Walking marks with a hotkey** shows each mark's notice for its full time;
   a third press a second apart used to flash its notice for a moment.
 
