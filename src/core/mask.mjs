@@ -994,26 +994,35 @@ function opensFenceLine(text, start) {
 }
 
 /**
- * Where the link destination starting at `start` (just after `](`) ends. The one reading for
- * urlZones and maskMarkdownLinks, so the two cannot drift: `<…>` on one line, or a run with
- * balanced parentheses at any depth and backslash escapes that never cross a line, up to a
- * space or an unbalanced `)`, with no length cap (a pasted data-URI image is one destination).
- * A backtick or `%%` also ends it, and, for urlZones (`strict`), `<` and `>`: ``](foo`` in a
- * code span or `<!-- ](foo-->` in a comment is no destination, and must not zone what follows.
- * A link's own destination may hold them (`[a](?q=a>b)`, which Obsidian renders as a link).
- * `destinationDepth` is left at the depth where it stopped: nonzero is an unbalanced `(`.
+ * The link after `](`, from `start` (just after the `(`): where its destination ends, and
+ * where the whole link ends (after its closing `)`), or -1 when it is no link. The one reading
+ * for urlZones and maskMarkdownLinks, so the two cannot drift: a destination is zoned exactly
+ * when it is masked as a link, and a candidate that is no link (`<!-- ](foo-->`, an unclosed
+ * `(`) zones nothing, so a `$` after it keeps its meaning.
  */
-function destinationEnd(text, start, strict = true) {
-	destinationDepth = 0;
+function readLink(text, start) {
+	const { end: destEnd, depth } = destinationEnd(text, start);
+	// `[x](foo(bar "t")`: an unclosed `(` in the destination is no link, whatever follows.
+	return { destEnd, end: depth === 0 ? linkTailEnd(text, destEnd) : -1 };
+}
+
+/**
+ * Where the link destination starting at `start` ends, and the parenthesis depth there
+ * (nonzero: an unbalanced `(`): `<…>` on one line, or a run with balanced parentheses at any
+ * depth and backslash escapes that never cross a line, up to a space or an unbalanced `)`,
+ * with no length cap (a pasted data-URI image is one destination). A backtick or `%%` also
+ * ends it; `<` and `>` do not (`[a](?q=a>b)` is a link in Obsidian). Use readLink.
+ */
+function destinationEnd(text, start) {
 	if (text[start] === "<") {
 		for (let j = start + 1; j < text.length; j++) {
 			const d = text[j];
 			// A comment or code boundary ends it too: `%% ](<foo%% $x$ >` must not zone the math.
-			if (d === "\n" || d === "<" || d === "`" || (d === "%" && text[j + 1] === "%")) return start;
+			if (d === "\n" || d === "<" || d === "`" || (d === "%" && text[j + 1] === "%")) return { end: start, depth: 0 };
 			if (d === "\\" && text[j + 1] !== "\n") j++;
-			else if (d === ">") return j + 1;
+			else if (d === ">") return { end: j + 1, depth: 0 };
 		}
-		return start;
+		return { end: start, depth: 0 };
 	}
 	let depth = 0;
 	let j = start;
@@ -1024,7 +1033,6 @@ function destinationEnd(text, start, strict = true) {
 			continue;
 		}
 		if (d === "\n" || d === "\r" || d === " " || d === "\t" || d === "`") break;
-		if (strict && (d === "<" || d === ">")) break;
 		if (d === "%" && text[j + 1] === "%") break;
 		if (d === "(") depth++;
 		else if (d === ")") {
@@ -1032,12 +1040,8 @@ function destinationEnd(text, start, strict = true) {
 			depth--;
 		}
 	}
-	destinationDepth = depth;
-	return Math.min(j, text.length);
+	return { end: Math.min(j, text.length), depth };
 }
-
-/** The parenthesis depth where the last destinationEnd stopped. */
-let destinationDepth = 0;
 
 /**
  * Where an optional link title and the closing `)` end, from `at` (just after the
@@ -1065,7 +1069,7 @@ function linkTailEnd(text, at) {
 }
 
 /**
- * 1 at every offset inside a link destination (`](…)`, as destinationEnd reads it) or a bare
+ * 1 at every offset inside a link's destination (as readLink reads it) or a bare
  * URL (`http://`, `https://`, `www.`, as bareUrlEnd reads it). Only `$` consults it: every
  * other delimiter inside a URL keeps its meaning, so a comment or formula around one still closes.
  */
@@ -1074,9 +1078,10 @@ export function urlZones(text) {
 	for (let i = 0; i < text.length; i++) {
 		const c = text[i];
 		if (c === "]" && text[i + 1] === "(") {
-			const j = destinationEnd(text, i + 2);
-			zones.fill(1, i + 2, j);
-			if (j > i + 2) i = j - 1;
+			const { destEnd, end } = readLink(text, i + 2);
+			if (end !== -1) zones.fill(1, i + 2, destEnd);
+			// Past what was read either way: rescanning it from inside was quadratic.
+			if (destEnd > i + 2) i = destEnd - 1;
 			continue;
 		}
 		// After `_` too: `_https://…_` is an emphasised URL.
@@ -1154,13 +1159,11 @@ function maskMarkdownLinks(text, out) {
 	let m;
 	while ((m = re.exec(text)) !== null) {
 		const start = m.index;
-		const destEnd = destinationEnd(text, start + m[0].length, false);
-		// `[x](foo(bar "t")`: an unclosed `(` in the destination is no link, whatever follows.
-		const end = destinationDepth === 0 ? linkTailEnd(text, destEnd) : -1;
+		const { destEnd, end } = readLink(text, start + m[0].length);
 		if (end === -1) {
 			// Not a link: resume after the destination already read, not inside it. Re-reading it
 			// from every `[a](` within made a run of them quadratic (43 s for 300k characters).
-			// urlZones reads that span as a destination too, so the two still agree.
+			// urlZones skips the same span, zoning none of it.
 			re.lastIndex = Math.max(re.lastIndex, destEnd);
 			continue;
 		}

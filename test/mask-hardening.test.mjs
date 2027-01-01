@@ -369,4 +369,17 @@ function mask(text) {
 	assert.ok(words(maskText("[x](foo(bar \"title\") end.")).includes("[x](foo(bar"));
 }
 
+// Round 12: a destination is zoned exactly when it is masked as a link.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const odata = words(maskText("Read [the docs](https://api.example.com/items?$filter=price>5&$top=10) before you really start and pay $x$ later."));
+	assert.deepEqual(odata, ["Read", "the", "docs", "before", "you", "really", "start", "and", "pay", "later."]);
+	const gt = words(maskText("[label](?q=a>b$x) carefully $y$ suddenly."));
+	assert.deepEqual(gt, ["label", "carefully", "suddenly."]);
+	const disp = words(maskText("[label](?q=a>b$$x) carefully\n\nnext $$y$$ line."));
+	assert.ok(disp.includes("carefully") && disp.includes("next") && disp.includes("line."), JSON.stringify(disp));
+	const unclosed = words(maskText("[label](foo($quickly$ carefully"));
+	assert.ok(!unclosed.some((w) => w.includes("quickly")), JSON.stringify(unclosed));
+}
+
 console.log("mask-hardening: ok");
