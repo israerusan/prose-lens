@@ -233,3 +233,10 @@ console.log("mask-hardening: ok");
 	// A display block opening its own line may still hold a backtick line (round 4).
 	assert.deepEqual(words(maskText("$$\n```\n$$\nThen slowly prose.")), ["Then", "slowly", "prose."]);
 }
+
+// Round 6: a fence after a task checkbox bounds a code span like any other fence.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const m = words(maskText("Press ` key\n- [ ] ```js\n  let v = `value`;\n  ```\nAfter quickly written."));
+	assert.ok(!m.includes("value") && !m.includes("`value`;") && m.includes("quickly"), JSON.stringify(m));
+}

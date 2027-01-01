@@ -180,8 +180,16 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 				// status bar and panel blanked until the user typed — and layout-change then
 				// evicted the orphaned entry.
 				renameKeys(this.baselines, oldPath, file.path);
-				// A pending opening read names the old path; let the next analysis take the baseline.
-				for (const path of [...this.openingReads.keys()]) if (isUnder(path, oldPath)) this.openingReads.delete(path);
+				// A pending opening read names the old path: restart it under the new one. Dropped,
+				// the first analysis had already been refused the baseline, so the panel said "No
+				// baseline yet" and the next analysis took already-edited text as the starting point.
+				for (const path of [...this.openingReads.keys()]) {
+					if (!isUnder(path, oldPath)) continue;
+					this.openingReads.delete(path);
+					const next = remapPath(path, oldPath, file.path);
+					const moved = next === null ? null : this.app.vault.getAbstractFileByPath(next);
+					if (moved instanceof TFile) this.captureOpeningText(moved);
+				}
 				renameKeys(this.analyses, oldPath, file.path);
 				renameKeys(this.skips, oldPath, file.path);
 				const muted = renamePaths(this.settings.mutedPaths, oldPath, file.path);

@@ -41,7 +41,6 @@ function isSpace(code: number): boolean {
 	return code === 32 || code === 9 || code === 10 || code === 13;
 }
 
-/** The characters a code span, math or an inline comment starts with: ` $ % <. */
 /**
  * Whether source[k] starts an embed the paint must split around: a code span, math, or a
  * comment (`%%`, `<!--`). A lone `%` (a URL's `%20`) or `<` (an `<em>` tag) is markup
@@ -76,7 +75,16 @@ export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, fro
 		while (end < to && (hidden(end) || (isSpace(source.charCodeAt(end)) && end + 1 < to && hidden(end + 1)))) end++;
 		// Anywhere in the run, not just its first character: **`code`** starts with the bold.
 		let embed = false;
-		for (let k = i; k < end && !embed; k++) embed = opensEmbed(source, k);
+		for (let k = i; k < end && !embed; k++) {
+			// A link's destination and an HTML tag are markup, whatever they hold: a `$` in
+			// `(https://x.test/$id)` or a backtick in a title attribute is not an embed.
+			const skipTo = source.startsWith("](", k) ? source.indexOf(")", k + 2) : source.charCodeAt(k) === 60 && !source.startsWith("<!--", k) ? source.indexOf(">", k + 1) : -1;
+			if (skipTo !== -1 && skipTo < end) {
+				k = skipTo;
+				continue;
+			}
+			embed = opensEmbed(source, k);
+		}
 		if (embed) {
 			let a = start;
 			let b = i;

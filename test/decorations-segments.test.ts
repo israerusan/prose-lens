@@ -42,3 +42,13 @@ console.log("decorations-segments: ok");
 	const comment = "Words %%note%% more words and <!-- c --> the end.";
 	assert.equal(proseSegments({ source: comment, masked: maskText(comment) }, 0, comment.length).length, 3, "comments still split");
 }
+
+// Round 6: a `$` or backtick inside a link destination or an HTML attribute is not an embed.
+{
+	for (const src of ["See [the page](https://x.test/$id) for more words.", 'Some <span title="a `b`">long</span> words here.']) {
+		const pieces = proseSegments({ source: src, masked: maskText(src) }, 0, src.length);
+		assert.equal(pieces.length, 1, `${src}: ${JSON.stringify(pieces)}`);
+	}
+	const real = "Words `code` and [x](https://y.test) and more.";
+	assert.equal(proseSegments({ source: real, masked: maskText(real) }, 0, real.length).length, 2, "a real code span still splits");
+}

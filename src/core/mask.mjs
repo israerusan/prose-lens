@@ -411,7 +411,8 @@ class CommentScanner {
 	nextFenceLine(from) {
 		if (this.fenceLines === null) {
 			this.fenceLines = [];
-			const opener = /^[ \t]{0,3}(?:>[ \t]?)*(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)*[ \t]*(?:`{3,}|~{3,})/gm;
+			// The fence pass's openers: quoted, in list items, and after a task checkbox (`- [ ] ```js`).
+			const opener = /^[ \t]{0,3}(?:>[ \t]?)*(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:\[[ xX]\][ \t]+)?[ \t]*(?:`{3,}|~{3,})/gm;
 			for (let m = opener.exec(this.text); m !== null; m = opener.exec(this.text)) {
 				this.fenceLines.push(m.index);
 				opener.lastIndex = m.index + m[0].length;
