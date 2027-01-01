@@ -131,6 +131,9 @@ export function registerCommands(plugin: ProseLensPlugin): void {
 	);
 }
 
+/** One notice for next/previous mark, updated in place rather than stacked. */
+let markNotice: Notice | null = null;
+
 /**
  * Move the cursor to the next or previous mark, wrapping at the ends.
  *
@@ -138,8 +141,6 @@ export function registerCommands(plugin: ProseLensPlugin): void {
  * rather than stopping matters: a command that silently does nothing at the last mark reads
  * as broken, and there is no natural place for the user to learn they have reached the end.
  */
-let markNotice: Notice | null = null;
-
 function jumpToMark(plugin: ProseLensPlugin, checking: boolean, direction: 1 | -1): boolean {
 	// Same reason as mute: the note being revised, even while the prose panel has focus.
 	const view = plugin.activeMarkdownView();

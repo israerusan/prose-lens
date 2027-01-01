@@ -17,30 +17,36 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   paused notes, until the file can be read again. A half-synced file arriving
   mid-session is ignored rather than replacing good settings, and a failed save
   says so once.
-- **The settings tab no longer rebuilds under you.** Each of your own saves was
-  reported back as an outside change, so every toggle re-read the file and
-  redrew the tab, dropping keyboard focus and eating keystrokes in the license
-  field.
+- **The settings tab no longer rebuilds under you.** Obsidian redraws a
+  plugin's settings tab whenever its settings file changes, and counted each of
+  Prose Lens's own saves as a change: every toggle dropped keyboard focus, a
+  held slider was destroyed mid-drag, and keystrokes after a pause in the
+  license field went nowhere. The tab now redraws only for a real change from
+  another device.
 - **Undo restores a mark.** Deleting a marked word and undoing it brought the
   word back without its mark.
 - **Names aren't adverbs.** Emily, Kelly and other capitalised -ly words inside
   a sentence are no longer marked, including right after dialogue
-  (`"We should go," Rowly said.`). An adverb opening a quotation or following
-  a colon (`"Slowly, now."`, `Step one: Carefully…`) still is.
+  (`"We should go," Rowly said.`). An adverb opening a quotation, following
+  a colon or a dash (`"*Slowly*, now."`, `Step one: Carefully…`,
+  `— Suddenly…`) still is.
 - **What the mask hides matches what Obsidian shows:** an HTML comment ends at
   its first `-->`, even with a `<!--` inside it; inline math, code and
   comments are paired in one pass, so a backtick inside `$…$` no longer hides
   the next sentence; a code fence or heading inside a `%%` comment is comment
-  text; an escaped `\$` is a dollar sign, not math; long comments and `$$`
+  text, and a comment opener or backtick line inside math is math; an escaped `\$` is a dollar sign, not math; long comments and `$$`
   blocks are no longer cut at 5,000 characters; indented code inside a
   blockquote is code; reference links keep only their visible text (including
   a definition whose link is on the next line), and a line like
   `[Update]: the server was moved` is prose, not a link definition.
 - **Long-sentence tint and sentence heat no longer paint inline code and math**
-  inside the sentence; bold, italics, links and tags stay part of it.
+  inside the sentence (even wrapped in bold); bold, italics, links and tags
+  stay part of it.
 - **"Since you opened this note" starts when you open it.** Edits typed before
   the first analysis (which waits for a pause in typing) were folded into the
-  starting point, so the revision delta showed no change for them.
+  starting point, so the revision delta showed no change for them. A note
+  opened over the size limit and cut down since has no delta, rather than
+  analysing the oversized opening text.
 - **Passive marks can be ignored.** The right-click item now reads `Ignore
   "was written" everywhere (marked as a passive phrase)`, says it applies
   everywhere, and isn't offered while marks are off.
@@ -57,7 +63,8 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   reuses one notice instead of stacking them.
 - **Keyboard, screen readers and contrast:** panel rows are keyboard buttons
   and keep focus while the panel updates as you type; the rhythm map is one tab
-  stop, walked with the arrow keys, instead of up to 600; echo rows announce
+  stop, walked with the arrow keys, instead of up to 600, and keeps its place
+  and scroll position as you type; echo rows announce
   their word; one tooltip instead of two; the rhythm map scrolls past 320px;
   every rule has its own underline shape, and long sentences stay visible in
   forced-colors mode.

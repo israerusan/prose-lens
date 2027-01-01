@@ -66,7 +66,10 @@ export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, fro
 		}
 		let end = i;
 		while (end < to && (hidden(end) || (isSpace(source.charCodeAt(end)) && end + 1 < to && hidden(end + 1)))) end++;
-		if (opensEmbed(source.charCodeAt(i))) {
+		// Anywhere in the run, not just its first character: **`code`** starts with the bold.
+		let embed = false;
+		for (let k = i; k < end && !embed; k++) embed = opensEmbed(source.charCodeAt(k));
+		if (embed) {
 			let a = start;
 			let b = i;
 			while (b > a && isSpace(source.charCodeAt(b - 1))) b--;

@@ -9,6 +9,18 @@ export class ProseLensSettingTab extends PluginSettingTab {
 		super(plugin.app, plugin);
 	}
 
+	/**
+	 * Obsidian calls this after onExternalSettingsChange whenever data.json is newer than its
+	 * record of the plugin's own last save, and only saveData keeps that record. Prose Lens writes
+	 * through the adapter (saveData hides failures), so EVERY save of ours reached here and
+	 * rebuilt the tab under the user: focus dropped after each toggle, a held slider was
+	 * destroyed mid-drag, keystrokes after a pause in the key field went nowhere. The hook
+	 * redraws the tab itself when it really applies an outside change, so this does nothing.
+	 */
+	update(): void {
+		// Intentionally empty; see above.
+	}
+
 	/** Nothing typed into a coalesced control may be lost when the tab closes. */
 	hide(): void {
 		void this.plugin.flushPendingSave();

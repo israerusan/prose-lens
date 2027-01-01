@@ -61,20 +61,26 @@ const PHRASE_RULES = [
 ];
 
 /**
- * True when the word at `at` opens a quotation or follows a colon, so it is capitalised for
- * that reason. A straight quote opens only at a word boundary (a space, the line start, a
- * bracket): in `"We should go," Rowly said.` the quote before Rowly closes, and Rowly is a name.
+ * True when the word at `at` opens a quotation, follows a colon or starts after a dash, so it
+ * is capitalised for that reason. A straight quote opens only at a word boundary (a space, the
+ * line start, a bracket): in `"We should go," Rowly said.` the quote before Rowly closes, and
+ * Rowly is a name. Emphasis around the word (`"*Slowly*"`) is masked to spaces, so adjacency
+ * is judged on the source, stepping over masked markup.
  */
-function opensClause(text, at) {
+function opensClause(masked, source, at) {
+	const isSpace = (c) => c === " " || c === "\t";
+	const markup = (k) => masked[k] === " " && !isSpace(source[k]) && source[k] !== "\n";
 	let i = at - 1;
-	while (i >= 0 && (text[i] === " " || text[i] === "\t")) i--;
+	while (i >= 0 && markup(i)) i--;
+	const touching = i;
+	while (i >= 0 && (isSpace(source[i]) || markup(i))) i--;
 	if (i < 0) return false;
-	const c = text[i];
-	if (c === ":" || c === "\u201C" || c === "\u2018") return true;
+	const c = source[i];
+	if (c === ":" || c === "\u201C" || c === "\u2018" || c === "\u2014") return true;
 	if (c !== '"' && c !== "'") return false;
-	if (i !== at - 1) return false; // a space between quote and word: the quote closed something
-	const before = i > 0 ? text[i - 1] : "\n";
-	return before === " " || before === "\t" || before === "\n" || before === "(" || before === "[";
+	if (i !== touching) return false; // a space between quote and word: the quote closed something
+	const before = i > 0 ? source[i - 1] : "\n";
+	return isSpace(before) || before === "\n" || before === "(" || before === "[";
 }
 
 /**
@@ -159,7 +165,7 @@ export function analyze(text, options = {}) {
 			// opens a sentence is still marked: the rarer miss, and one right-click ignores.)
 			// A word that opens a quotation or follows a colon is capitalised for that reason
 			// (`He said, "Slowly, now."`, `Step one: Carefully remove…`), like a sentence start.
-			const looksLikeName = i > 0 && word.text[0] !== lower[0] && !opensClause(masked, word.from);
+			const looksLikeName = i > 0 && word.text[0] !== lower[0] && !opensClause(masked, text, word.from);
 			if (!matched && markAdverbs && !looksLikeName && lower.length >= 4 && lower.endsWith("ly") && !ADVERB_EXCEPTIONS.has(lower)) {
 				marks.push({
 					from: word.from,

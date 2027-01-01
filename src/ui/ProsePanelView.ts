@@ -191,9 +191,14 @@ export class ProsePanelView extends ItemView {
 		// Every analysis (so every pause in typing) rebuilds the panel; a keyboard user's focused
 		// row would be destroyed with it. Remember it by what it points at, and restore it below.
 		const focusKey = this.focusedRowKey();
+		// The rhythm map is rebuilt too: keep where it was scrolled, or a long essay's map jumped
+		// back to the top after every typing pause.
+		const mapScroll = this.contentEl.querySelector<HTMLElement>(".pl-rhythm")?.scrollTop ?? 0;
 		try {
 			this.renderContent();
 		} finally {
+			const map = this.contentEl.querySelector<HTMLElement>(".pl-rhythm");
+			if (map) map.scrollTop = mapScroll;
 			if (focusKey) this.restoreFocus(focusKey);
 		}
 	}
@@ -209,7 +214,14 @@ export class ProsePanelView extends ItemView {
 	}
 
 	private restoreFocus(selector: string): void {
-		this.contentEl.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+		const el = this.contentEl.querySelector<HTMLElement>(selector);
+		if (!el) return;
+		if (el.hasClass("pl-bar")) {
+			// Keep the map a single tab stop: the restored bar holds it, not the first bar.
+			for (const bar of Array.from(el.parentElement?.querySelectorAll<HTMLElement>(".pl-bar") ?? [])) bar.setAttr("tabindex", "-1");
+			el.setAttr("tabindex", "0");
+		}
+		el.focus({ preventScroll: true });
 	}
 
 	private renderContent(): void {

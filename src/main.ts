@@ -100,6 +100,12 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	private activeSkip: SkipReason | null = null;
 	/** Opening state per note, for the Pro revision delta. Session-scoped, never persisted. */
 	private baselines = new Map<string, Baseline>();
+	/**
+	 * An opening read in flight, per note. The token is checked when it lands, so a read that
+	 * outlives its note (deleted, renamed, closed) can't plant a dead baseline, and the first
+	 * analysis leaves the baseline to it rather than taking the already-edited editor text.
+	 */
+	private openingReads = new Map<string, symbol>();
 	private saveTimer: number | null = null;
 	/** False after a load that fell back to defaults: no first-run welcome on top of that notice. */
 	private loadedCleanly = true;
@@ -110,6 +116,8 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 * so the only copy of the ignore list, the mutes and the license key is never overwritten.
 	 */
 	private settingsHeld = false;
+	/** The held file became readable but doesn't parse: said once, not per change event. */
+	private warnedHeldDamaged = false;
 	/** Why the stored key didn't verify, for the settings tab; null when it did or is empty. */
 	licenseError: string | null = null;
 	/** One notice per session for a failed write, not one per slider step. */
@@ -172,6 +180,8 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 				// status bar and panel blanked until the user typed — and layout-change then
 				// evicted the orphaned entry.
 				renameKeys(this.baselines, oldPath, file.path);
+				// A pending opening read names the old path; let the next analysis take the baseline.
+				for (const path of [...this.openingReads.keys()]) if (isUnder(path, oldPath)) this.openingReads.delete(path);
 				renameKeys(this.analyses, oldPath, file.path);
 				renameKeys(this.skips, oldPath, file.path);
 				const muted = renamePaths(this.settings.mutedPaths, oldPath, file.path);
@@ -189,7 +199,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 				// The per-note caches go too. A sync that deletes and recreates a note at the
 				// same path otherwise handed the new note the old one's analysis and, worse, its
 				// delta baseline — "since you opened this note" measured against a dead file.
-				for (const cache of [this.analyses, this.skips, this.baselines]) {
+				for (const cache of [this.analyses, this.skips, this.baselines, this.openingReads]) {
 					for (const path of [...cache.keys()]) {
 						if (isUnder(path, file.path)) cache.delete(path);
 					}
@@ -254,6 +264,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 			void this.writeSettings().catch(() => undefined);
 		}
 		this.baselines.clear();
+		this.openingReads.clear();
 		this.analyses.clear();
 		this.skips.clear();
 	}
@@ -273,8 +284,12 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		this.editorSignature = editorSignature(this.settings);
 	}
 
+	private pluginDir(): string {
+		return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+	}
+
 	private dataPath(): string {
-		return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/data.json`;
+		return `${this.pluginDir()}/data.json`;
 	}
 
 	/**
@@ -283,9 +298,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 * read at all holds every write until a later read succeeds (onExternalSettingsChange).
 	 */
 	private async readSettingsFile(): Promise<unknown> {
-		const path = this.dataPath();
-		const dir = path.slice(0, path.length - "/data.json".length);
-		const outcome = await loadSettingsFile(this.app.vault.adapter, dir, Date.now());
+		const outcome = await loadSettingsFile(this.app.vault.adapter, this.pluginDir(), Date.now());
 		if (outcome.kind === "ok") return outcome.data;
 		this.loadedCleanly = false;
 		console.error(`[${PRODUCT_NAME}] data.json could not be read`, outcome.error);
@@ -298,36 +311,49 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		}
 		this.settingsHeld = true;
 		new Notice(
-			`${PRODUCT_NAME}: its settings file couldn't be read, so defaults are in use and no change will be saved until Obsidian restarts.`,
+			`${PRODUCT_NAME}: its settings file couldn't be read, so defaults are in use and nothing will be saved until it can be read again (or Obsidian restarts).`,
 			15000
 		);
 		throw outcome.error;
 	}
 
 	/**
-	 * data.json as it is now, for a change made elsewhere (sync, another device); null when it is
-	 * our own last write, unreadable, or does not parse. A half-synced file is the common case
-	 * here, and unlike at load the settings in memory are good: treating it as "damaged, use
-	 * defaults" replaced them, and the next save wrote the defaults over the file.
-	 */
-	/**
 	 * data.json was unreadable at startup (a sync client holding it, say) and has changed since.
-	 * Read it properly now: if it loads, it replaces the session's defaults and writes resume.
-	 * Otherwise a paying user stayed on Free, with no ignore list, until a restart.
+	 * Read it now, WITHOUT the load path's backup: if it parses, it replaces the session's
+	 * defaults and writes resume. Otherwise a paying user stayed on Free, with no ignore list,
+	 * until a restart. A file that is readable but does not parse is left held, said once.
 	 */
 	private async retryHeldLoad(): Promise<void> {
-		const path = this.dataPath();
-		const outcome = await loadSettingsFile(this.app.vault.adapter, path.slice(0, path.length - "/data.json".length), Date.now());
-		if (outcome.kind !== "ok" || !this.settingsHeld) return;
+		let raw: string;
+		try {
+			raw = await this.app.vault.adapter.read(this.dataPath());
+		} catch {
+			return; // still unreadable
+		}
+		const stored = parseExternalSettings(raw, null);
+		if (!this.settingsHeld) return;
+		if (stored === null) {
+			if (!this.warnedHeldDamaged) {
+				this.warnedHeldDamaged = true;
+				new Notice(`${PRODUCT_NAME}: its settings file can be read now but is damaged, so it was left as it is and nothing is being saved. Restore it, or restart Obsidian to start from defaults.`, 15000);
+			}
+			return;
+		}
 		this.settingsHeld = false;
 		this.loadedCleanly = true;
-		this.settings = normalizeSettings(outcome.data);
+		this.settings = normalizeSettings(stored);
 		await this.refreshLicense();
 		this.applySettings();
 		if (this.settingTab?.containerEl.isConnected) this.settingTab.display();
-		new Notice(`${PRODUCT_NAME}: its settings file can be read again, so your settings are back.`);
+		new Notice(`${PRODUCT_NAME}: its settings file can be read again, so your settings are back. Changes made while it couldn't be read were not kept.`);
 	}
 
+	/**
+	 * data.json as it is now, for a change made elsewhere (sync, another device); null when it
+	 * says what memory says, is unreadable, or does not parse. A half-synced file is the common
+	 * case here, and unlike at load the settings in memory are good: treating it as "damaged, use
+	 * defaults" replaced them, and the next save wrote the defaults over the file.
+	 */
 	private async readExternalChange(): Promise<unknown> {
 		let raw: string;
 		try {
@@ -393,8 +419,9 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		const stored = await this.readExternalChange();
 		if (stored === null) return; // our own write, half-synced or unreadable: keep what is in memory
 		const loaded = normalizeSettings(stored);
-		// Re-checked after the read: an edit made while it was in flight is newer still.
-		if (this.saveTimer !== null) return;
+		// Re-checked after the read: an edit made (scheduled or already writing) while it was in
+		// flight is newer still, and the file it read predates it.
+		if (this.saveTimer !== null || this.writer.pending) return;
 		this.settings = loaded;
 		await this.refreshLicense();
 		this.applySettings();
@@ -516,7 +543,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 			else this.skips.delete(path);
 			// The first analysis after the note is opened becomes the delta baseline. The entry
 			// is dropped when the note closes, so "since you opened this note" is literally true.
-			if (analysis && !this.baselines.has(path)) {
+			if (analysis && !this.baselines.has(path) && !this.openingReads.has(path)) {
 				// The analysis was published synchronously from this exact document state, so the
 				// text read here is the text it describes.
 				this.baselines.set(path, {
@@ -563,13 +590,21 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 */
 	private captureOpeningText(file: TFile): void {
 		const path = file.path;
-		if (file.extension !== "md" || this.baselines.has(path)) return;
+		if (file.extension !== "md" || this.baselines.has(path) || this.openingReads.has(path)) return;
+		const token = Symbol(path);
+		this.openingReads.set(path, token);
+		const mine = (): boolean => this.openingReads.get(path) === token;
 		void this.app.vault.cachedRead(file).then(
 			(text) => {
-				// A first analysis that landed in the meantime took it from the editor instead.
-				if (!this.baselines.has(path)) this.baselines.set(path, { text, signature: "", snapshot: snapshot(null) });
+				if (!mine()) return; // the note was deleted, renamed or closed meanwhile
+				this.openingReads.delete(path);
+				// Replaces a baseline a first analysis may have set from an already-edited editor.
+				this.baselines.set(path, { text, signature: "", snapshot: snapshot(null) });
 			},
-			() => undefined // unreadable: the first analysis takes the baseline, as before
+			() => {
+				// Unreadable: the next analysis takes the baseline from the editor, as before.
+				if (mine()) this.openingReads.delete(path);
+			}
 		);
 	}
 
@@ -580,6 +615,9 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		// No live analysis (paused, or over the size limit): nothing to compare, and scoring the
 		// opening text would run the very analysis the size limit exists to prevent.
 		if (!baseline || !this.analyses.has(path)) return null;
+		// A note opened over the limit and cut down since: the live text is analysable, the
+		// opening text still is not.
+		if (baseline.text.length > this.settings.maxNoteChars) return null;
 		const signature = analysisSignature(this.settings);
 		if (baseline.signature !== signature) {
 			// Settings moved since the note was opened: re-score the opening text under them, once.
@@ -690,6 +728,9 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		}
 		for (const path of [...this.baselines.keys()]) {
 			if (!open.has(path)) this.baselines.delete(path);
+		}
+		for (const path of [...this.openingReads.keys()]) {
+			if (!open.has(path)) this.openingReads.delete(path);
 		}
 		for (const path of [...this.skips.keys()]) {
 			if (!open.has(path)) this.skips.delete(path);

@@ -133,6 +133,13 @@ export class FakeEl {
 		return this.all().find(predicate);
 	}
 
+	/** The DOM's own lookup, for class selectors only (".pl-rhythm"); null for anything else. */
+	querySelector(selector: string): FakeEl | null {
+		if (!/^\.[\w-]+$/.test(selector)) return null;
+		const cls = selector.slice(1);
+		return this.all().find((el) => el !== this && el.hasClass(cls)) ?? null;
+	}
+
 	findAll(predicate: (el: FakeEl) => boolean): FakeEl[] {
 		return this.all().filter(predicate);
 	}

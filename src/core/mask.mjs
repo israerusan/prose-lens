@@ -258,11 +258,15 @@ function maskFencedCode(text, out) {
 }
 
 /**
- * Finds `%% … %%` and `<!-- … -->` comments that span lines, for maskFencedCode, and blanks
- * them. A one-line comment is stepped over and left to maskInlineCode, which pairs it the same
- * way. Code spans on the line are skipped (a `%%` in code is code). Each kind's closer is found
- * with one indexOf; once a kind has no closer left, its later openers are literal, so the scan
- * stays linear however many unclosed openers a note holds.
+ * Finds `%% … %%` and `<!-- … -->` comments and `$$ … $$` math that span lines, for
+ * maskFencedCode, and blanks them. A one-line one is stepped over and left to maskInlineCode,
+ * which pairs it the same way. Code spans and inline `$…$` math on the line are skipped too:
+ * inside them nothing opens (a `<!--` in `$x <!--$` is math, and opening a comment there hid
+ * the prose after it), and a `$$` block's lines are never read as fences (a backtick line in
+ * display math opened a fence that blanked the rest of the note). Whichever opens first wins,
+ * as in maskInlineCode. Each kind's closer is found with one indexOf; once a kind has no closer
+ * left, its later openers are literal, so the scan stays linear however many unclosed openers a
+ * note holds.
  */
 class CommentScanner {
 	constructor(text, out) {
@@ -270,7 +274,9 @@ class CommentScanner {
 		this.out = out;
 		/** Per backtick-run length: the position from which no closing run of that length exists. */
 		this.noCloser = new Map();
-		this.dead = { "%%": false, "<!--": false };
+		this.dead = { "%%": false, "<!--": false, $$: false };
+		/** The last inline-math closer search: {from, end, found}, reused while it still answers. */
+		this.dollarMemo = null;
 	}
 
 	/** Scan [from, to); returns the offset just past the last comment closed (beyond `to` when one spanned lines). */
@@ -290,6 +296,46 @@ class CommentScanner {
 				if (slashes % 2 === 1) continue;
 				const close = this.codeCloser(i, end, length);
 				if (close !== -1) i = close;
+				continue;
+			}
+			if (char === "$") {
+				// The same tokens maskInlineCode reads: an escaped or already-masked `$` is text,
+				// `$$` is display math, a lone `$` is inline math (currency rules included).
+				if (this.out[i] === SPACE || isEscaped(text, i)) {
+					i++;
+					continue;
+				}
+				if (text[i + 1] === "$") {
+					if (this.dead.$$) {
+						i += 2;
+						continue;
+					}
+					const at = this.displayCloser(i + 2);
+					if (at === -1) {
+						this.dead.$$ = true;
+						i += 2;
+						continue;
+					}
+					const stop = at + 2;
+					if (stop > end) {
+						blank(this.out, i, stop);
+						const lineEnd = text.indexOf("\n", stop);
+						end = lineEnd === -1 ? text.length : lineEnd;
+						reach = stop > to ? Math.max(stop, to + 1) : reach;
+					}
+					i = stop;
+					continue;
+				}
+				const after = text[i + 1];
+				if (after !== undefined && !/[\s\d]/.test(after)) {
+					// maskInlineCode's rule: the first `$` that can close, on this line, within 500.
+					const close = this.inlineCloser(i + 1, end);
+					if (close !== -1 && close - i <= 500) {
+						i = close + 1;
+						continue;
+					}
+				}
+				i++;
 				continue;
 			}
 			const kind = char === "%" && text[i + 1] === "%" ? "%%" : char === "<" && text.startsWith("<!--", i) ? "<!--" : null;
@@ -315,6 +361,51 @@ class CommentScanner {
 			i = stop;
 		}
 		return reach;
+	}
+
+	/** The next unescaped `$$` at or after `from`, or -1. */
+	displayCloser(from) {
+		const text = this.text;
+		let at = text.indexOf("$$", from);
+		while (at !== -1 && (isEscaped(text, at) || (this.out[at] === SPACE && text[at] !== " "))) {
+			// `\$$`: the first `$` is literal, so the pair may start one later.
+			at = text.indexOf("$$", at + 1);
+		}
+		return at;
+	}
+
+	/**
+	 * The first lone `$` in [from, end) that can close inline math (not escaped, not half of a
+	 * `$$`, after a non-space), or -1. `from` is always just past a lone `$`, a token boundary,
+	 * so a search from a later opener in the same stretch has the same answer: the memo makes a
+	 * line of `$a $b $c …` cost one walk, not one per opener.
+	 */
+	inlineCloser(from, end) {
+		const memo = this.dollarMemo;
+		if (memo && memo.end === end && from >= memo.from && (memo.found === -1 || from <= memo.found)) return memo.found;
+		const text = this.text;
+		let found = -1;
+		for (let j = from; j < end; ) {
+			if (text[j] !== "$" || (this.out[j] === SPACE && text[j] !== " ")) {
+				j++;
+				continue;
+			}
+			if (isEscaped(text, j)) {
+				j++;
+				continue;
+			}
+			if (text[j + 1] === "$") {
+				j += 2;
+				continue;
+			}
+			if (!/\s/.test(text[j - 1])) {
+				found = j;
+				break;
+			}
+			j++;
+		}
+		this.dollarMemo = { from, end, found };
+		return found;
 	}
 
 	/** Position just past a run of exactly `length` backticks in [from, end), or -1. */

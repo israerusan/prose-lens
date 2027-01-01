@@ -43,3 +43,13 @@ console.log("hardening-115: ok");
 	assert.deepEqual(adverbs("Authors I reread: Priestly and others."), ["priestly"], "a colon still opens a clause (accepted)");
 	assert.deepEqual(adverbs('She said "Slowly" and left.'), ["slowly"], "an opening quote at a word boundary");
 }
+
+// Round 4: emphasis inside an opening quote, and a dash, still open a clause.
+{
+	const { analyze: run } = await import("../src/core/ruleEngine.mjs");
+	const adverbs = (doc) => run(doc, { isPro: true }).marks.filter((m) => m.rule === "adverb").map((m) => m.word);
+	assert.deepEqual(adverbs('He said, "*Slowly*, now."'), ["slowly"]);
+	assert.deepEqual(adverbs('He said, "**Slowly**, now."'), ["slowly"]);
+	assert.deepEqual(adverbs("He paused — Suddenly the lights went out."), ["suddenly"]);
+	assert.deepEqual(adverbs('"We should go," *Rowly* said.'), [], "a closing quote, then an emphasised name");
+}

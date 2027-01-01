@@ -4,8 +4,8 @@ import type { SkipReason } from "../editor/proseLensExtension";
 
 /**
  * The reading grade in the status bar. Owns its own element and its own emptiness rules, so
- * main.ts does not have to know that an analysis-less editor, a wordless note, and a
- * disabled setting all render as nothing.
+ * main.ts does not have to know them: a disabled grade hides the item, a note with nothing to
+ * grade shows "Prose" (it is still the way to the panel), a paused or oversized note says so.
  *
  * Note for anyone reading this on mobile: Obsidian has no status bar there
  * (`addStatusBarItem` is documented "Not available on mobile"), so none of this renders and
@@ -14,7 +14,6 @@ import type { SkipReason } from "../editor/proseLensExtension";
 export class StatusBar {
 	constructor(private el: HTMLElement) {
 		this.el.addClass("pl-status");
-
 	}
 
 	/** The status-bar element, so the plugin can register its click handler on it. */

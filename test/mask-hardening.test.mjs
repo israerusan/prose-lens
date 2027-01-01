@@ -186,3 +186,23 @@ console.log("mask-hardening: ok");
 	// Still not under a paragraph line.
 	assert.ok(words(maskText("Prose before\n[ref]:\n  https://example.com")).includes("[ref]:"));
 }
+
+// Round 4 (Codex #1): math is resolved in the same document-order pass as fences and comments.
+{
+	// A comment opener inside inline math is math, not a comment hiding the prose after it.
+	assert.deepEqual(words(maskText("$x <!--$ and clearly visible.\n\nMore prose -->")), ["and", "clearly", "visible.", "More", "prose", "-->"]);
+	assert.ok(rules("$x <!--$ and the cake was eaten by Sam.\n\nLater -->").includes("passive"), "and its rules still run");
+	// A backtick line inside display math is not a fence.
+	assert.deepEqual(words(maskText("$$\n```\nx\n$$\nProse was quickly written.")), ["Prose", "was", "quickly", "written."]);
+	assert.ok(rules("$$\n```\nx\n$$\nShe walked slowly home.").includes("adverb"), "and the prose after it is marked");
+	// A `%%` inside display math does not open a comment; a real one after it still does.
+	assert.deepEqual(words(maskText("$$\na %% b\n$$\nVisible words here.\n%% hidden %%")), ["Visible", "words", "here."]);
+	// First opener wins the other way round too: math inside a comment is comment text.
+	assert.deepEqual(words(maskText("%% $$\n```\n%%\nAfter the comment.")), ["After", "the", "comment."]);
+	// Unchanged: currency is not math, an escaped dollar is a dollar, and code is code.
+	assert.deepEqual(words(maskText("Pay $5 or $10 <!-- c\n-->after.")), ["Pay", "$5", "or", "$10", "after."]);
+	assert.deepEqual(words(maskText("\\$x <!--\\$ hidden\n-->shown")), ["\\$x", "shown"]);
+	assert.deepEqual(words(maskText("`$` <!-- c\n-->after.")), ["after."]);
+	// An unclosed $$ is literal, and fences after it still work.
+	assert.deepEqual(words(maskText("$$ never closed\n```\ncode\n```\nProse.")), ["$$", "never", "closed", "Prose."]);
+}

@@ -25,3 +25,10 @@ console.log("decorations-segments: ok");
 	const pieces = proseSegments({ source: withCode, masked: maskText(withCode) }, 0, withCode.length).map(([a, b]) => withCode.slice(a, b));
 	assert.deepEqual(pieces, ["Before", "and **bold** after."]);
 }
+
+// Round 4: code wrapped in bold still splits the sentence paint.
+{
+	const src = "Words **`code`** here and more.";
+	const pieces = proseSegments({ source: src, masked: maskText(src) }, 0, src.length).map(([a, b]) => src.slice(a, b));
+	assert.ok(!pieces.some((piece) => piece.includes("code")), JSON.stringify(pieces));
+}
