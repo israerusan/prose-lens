@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.5] - 2026-12-31
+## [1.1.5] - 2027-01-01
 
 A hardening release from repeated rounds of outside review (Codex and Claude).
 
