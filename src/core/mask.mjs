@@ -862,7 +862,8 @@ function maskInlineCode(text, out, zones) {
 			continue;
 		}
 		if (char === "$" && text[i + 1] === "$") {
-			if (!zones[i]) runs.push({ start: i, length: 2, paragraph, line, key: -3, opens: true, block: true });
+			// In a URL it cannot open display math, but it still closes an open block.
+			runs.push({ start: i, length: 2, paragraph, line, key: -3, opens: !zones[i], block: true });
 			i += 2;
 			continue;
 		}
@@ -1011,7 +1012,8 @@ function urlZones(text) {
 					j++;
 					continue;
 				}
-				if (d === "\n" || d === " " || d === "\t") break;
+				// A backtick ends the candidate: ``](foo`` in a code span is no link destination.
+				if (d === "\n" || d === " " || d === "\t" || d === "`") break;
 				if (d === "(") depth++;
 				else if (d === ")") {
 					if (depth === 0) break;
@@ -1091,7 +1093,9 @@ function maskWikilinks(text, out) {
 
 /** [text](url) and ![alt](url): keep `text`, mask the brackets and the whole (url). */
 function maskMarkdownLinks(text, out) {
-	const re = /(!?)\[([^\]\n]{0,300})\]\(([^)\s\n]{0,500})(\s+"[^"\n]{0,200}")?\)/g;
+	// The destination may hold one level of balanced parentheses and backslash escapes, as
+	// CommonMark allows (`(foo(bar)baz)`): stopped at the first `)`, its tail read as prose.
+	const re = /(!?)\[([^\]\n]{0,300})\]\(((?:[^()\s\\]|\\[^\n]|\([^()\s]{0,200}\)){0,500})(\s+"[^"\n]{0,200}")?\)/g;
 	let m;
 	while ((m = re.exec(text)) !== null) {
 		const start = m.index;

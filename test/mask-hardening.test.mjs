@@ -305,4 +305,17 @@ function mask(text) {
 	}
 }
 
+// Round 9: a `$$` in a URL closes an open display block; a code span ends a destination
+// candidate; link destinations balance one level of parentheses.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const display = words(maskText("$$x+https://example.com/$$ quickly written. $$y$$"));
+	assert.ok(display.includes("quickly") && !display.some((w) => w.includes("y$$")), JSON.stringify(display));
+	const code = words(maskText("`](foo`$x$ quickly written."));
+	assert.ok(code.includes("quickly") && !code.some((w) => w.includes("x")), JSON.stringify(code));
+	const nested = words(maskText("[label](foo(bar)quickly) was written."));
+	assert.deepEqual(nested, ["label", "was", "written."]);
+	assert.deepEqual(words(maskText("[a](b\\)c) d.")), ["a", "d."], "an escaped paren stays in the destination");
+}
+
 console.log("mask-hardening: ok");
