@@ -108,7 +108,14 @@ assert.ok(Date.now() - started < 5000, "segmentation of a large document must no
 		["I.e. it works.", 1],
 		["Then Dr. Smith arrived late.", 1],
 		["The meeting with Dr. Alvarez ran long.", 1],
+		// the second word past a masked list, task or quote marker, or emphasis
+		["- [ ] Call Dr. Kelly tomorrow", 1],
+		["1. Then Dr. Lee arrived.", 1],
+		["> Ask Dr. Nearly about it.", 1],
+		["**Then** Dr. Lee arrived.", 1],
 	]) assert.equal(count(text), n, text);
+	// Lettered options on their own lines are one sentence each, not glued to the line above.
+	assert.deepEqual(sentencesOf("A. Background\nB. Scope\nC. Plan").map((s) => s.text.trim()), ["A. Background", "B. Scope", "C. Plan"]);
 	// Runs of joins stay linear (the joined sentence's whole text was re-read per join).
 	const started = Date.now();
 	sentencesOf("J. ".repeat(50000));

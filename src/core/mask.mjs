@@ -720,6 +720,8 @@ function maskLineKinds(text, out) {
 			prevParagraph = false;
 			continue;
 		}
+		// A row without a pipe ends the table, as Obsidian renders it (checked in 1.16 reading view:
+		// "quickly" and the "next | row" after it are a paragraph), though GFM reads a one-cell row.
 		if (inTable && hasPipe(body)) {
 			blank(out, from, to);
 			continue;
@@ -1321,6 +1323,12 @@ function maskHtml(text, out) {
 	while ((m = tag.exec(text)) !== null) {
 		blank(out, m.index, m.index + m[0].length);
 	}
+	// Character references render as one character (`&amp;` is "&", `&mdash;` a dash), never as
+	// a word: counted, "amp" and "mdash" went into the word count and the grade.
+	const reference = /&(?:[A-Za-z][A-Za-z0-9]{1,31}|#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6});/g;
+	while ((m = reference.exec(text)) !== null) {
+		blank(out, m.index, m.index + m[0].length);
+	}
 }
 
 /**
@@ -1407,9 +1415,11 @@ function maskReferenceLinks(text, out) {
 	while ((m = full.exec(text)) !== null) {
 		const label = normalizeLabel(m[3] === "" ? m[2] : m[3]);
 		if (!labels.has(label)) continue;
-		const start = m.index;
-		const end = start + m[0].length;
-		if (m[1] === "!") {
+		// `\![text][id]`: the `!` is escaped, so a literal one before an ordinary link.
+		const literalBang = m[1] === "!" && text[m.index - 1] === "\\";
+		const start = literalBang ? m.index + 1 : m.index;
+		const end = m.index + m[0].length;
+		if (m[1] === "!" && !literalBang) {
 			blank(out, start, end); // an image's alt text is not prose the reader reads
 			continue;
 		}
@@ -1423,9 +1433,10 @@ function maskReferenceLinks(text, out) {
 	const shortcut = /(!?)\[([^\]\n^[][^\]\n[]{0,299})\](?![[(:])/g;
 	while ((m = shortcut.exec(text)) !== null) {
 		if (!labels.has(normalizeLabel(m[2]))) continue;
-		const start = m.index;
-		const end = start + m[0].length;
-		if (m[1] === "!") {
+		const literalBang = m[1] === "!" && text[m.index - 1] === "\\";
+		const start = literalBang ? m.index + 1 : m.index;
+		const end = m.index + m[0].length;
+		if (m[1] === "!" && !literalBang) {
 			blank(out, start, end);
 			continue;
 		}

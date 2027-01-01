@@ -25,6 +25,8 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   another device.
 - **Undo restores a mark.** Deleting a marked word and undoing it brought the
   word back without its mark.
+- **HTML character references** (`&amp;`, `&mdash;`) are no longer counted as words, and an
+  escaped `\![text][id]` reads as the link it is, not as an image.
 - **Names aren't adverbs.** Emily, Kelly and other capitalised -ly words inside
   a sentence are no longer marked, including right after dialogue
   (`"We should go," Rowly said.`). An adverb opening a quotation, following
@@ -92,7 +94,7 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   grade and cut long-sentence marks short. Titles (Mr., Dr., Prof.), e.g.,
   "at St. Paul's", Fig. 3 and initials now stay inside their sentence; a
   sentence that ends on a time (3 p.m.), a unit (40 ms), Jr., Elm St., the U.S.
-  Oak Dr., World War I, Plan B or a letter ("plan A.") still ends there.
+  Oak Dr., World War I, Plan B or a letter ("plan A.") still ends there. Lettered options on their own lines ("A. Paris" / "B. London") are one sentence each.
 - **The license field keeps focus** when a keystroke turns Pro off (the tab
   redraws around it).
 - **Walking marks with a hotkey** shows each mark's notice for its full time;

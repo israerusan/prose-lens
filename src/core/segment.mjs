@@ -16,8 +16,9 @@ import { countSyllables } from "./syllables.mjs";
 /** A word is a run of letters that may contain apostrophes/hyphens inside it. */
 const WORD_RE = /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’’-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g;
 
-/** Lines that always stand alone rather than joining the paragraph above them. */
-const STANDALONE_LINE = /^\s{0,6}(?:[-*+]\s|\d{1,9}[.)]\s|>|#{1,6}\s|\||\[[ xX]\]\s)/;
+/** Lines that always stand alone rather than joining the paragraph above them (a lettered
+ * option, "A. Paris" / "B. London", too: joined, each letter ended the line above). */
+const STANDALONE_LINE = /^\s{0,6}(?:[-*+]\s|\d{1,9}[.)]\s|[A-Z][.)]\s|>|#{1,6}\s|\||\[[ xX]\]\s)/;
 
 /**
  * A list item (or bare task box): it opens a block its continuation lines may join. Any
@@ -201,8 +202,10 @@ const PLACE_OR_TITLE = new Set(["St", "Mt", "Ft", "Dr"]);
  * - a title ("Mr.", "Prof."), an inline abbreviation ("e.g.", also "E.g." opening a line),
  *   "Fig."/"No." before a number;
  * - "St."/"Mt."/"Ft."/"Dr." before a capitalised word, after a lowercase word or as the
- *   sentence's first word ("at St. Paul's", "Then Dr. Lee"), not after a name or a number
- *   ("Elm St. The house", "Oak Dr. Suddenly", "5th St. Finally");
+ *   sentence's first or second word ("at St. Paul's", "Then Dr. Lee", "- [ ] Call Dr. Kelly"),
+ *   not after a name or a number later in it ("on Elm St. The house", "to Oak Dr. Suddenly",
+ *   "on 5th St. Finally"). A sentence that opens on the street ("Elm St. The house") joins;
+ *   real prose rarely does;
  * - a capital initial that starts its sentence, follows another initial, or comes before one
  *   ("J. R. R. Tolkien", "George R. R. Martin", "He met J. R. R. Tolkien").
  * Everything else keeps the segmenter's split, since a false join hides a sentence boundary and
@@ -218,7 +221,8 @@ function endsInAbbreviation(sentence, next, whole) {
 	const before = sentence.slice(0, m.index + m[0].indexOf(word)).trimEnd();
 	const prev = /(\S+)$/.exec(before)?.[1];
 	const first = whole && prev === undefined;
-	const prevIsFirst = whole && prev !== undefined && before.length === prev.length;
+	// Past the masked list, task and quote markers and emphasis the span starts with.
+	const prevIsFirst = whole && prev !== undefined && before.trimStart() === prev;
 	const nextWord = /^\s*(\S+)/.exec(next)?.[1] ?? "";
 	const initial = (w) => /^[A-Z]\.$/.test(w);
 	if (word.length === 1) {

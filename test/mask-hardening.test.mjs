@@ -505,4 +505,18 @@ function mask(text) {
 	assert.ok(performance.now() - t0 < 2000, "URL comment check stays linear");
 }
 
+// Round 22: character references are one rendered character, never a word; an escaped `!`
+// before a reference link is a literal, not an image marker; a row without a pipe ends a table
+// (Obsidian's reading view renders it, and what follows, as a paragraph).
+{
+	const refs = "A &amp; B, alpha &mdash; beta &#169; &#x2014;.";
+	assert.equal(maskText(refs), refs.replace(/&[^;\s]+;/g, (r) => " ".repeat(r.length)));
+	assert.equal(maskText("Tom & Jerry &notaref"), "Tom & Jerry &notaref", "a bare & is left alone");
+	assert.ok(/quickly/.test(maskText("Look \\![quickly][id] now.\n\n[id]: https://example.com")), "escaped bang: visible link text");
+	assert.ok(!/quickly/.test(maskText("Look ![quickly][id] now.\n\n[id]: https://example.com")), "a real image's alt text is hidden");
+	assert.ok(/quickly/.test(maskText("Look \\![quickly] now.\n\n[quickly]: https://example.com")), "shortcut form too");
+	const table = maskText("Name | Value\n--- | ---\nquickly\nnext | row");
+	assert.ok(/quickly/.test(table) && /next/.test(table), "a pipe-less line ends the table, as Obsidian renders it");
+}
+
 console.log("mask-hardening: ok");
