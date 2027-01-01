@@ -423,4 +423,20 @@ function mask(text) {
 	assert.ok(performance.now() - t0 < 4000, "link starts stay linear");
 }
 
+// Round 15: brackets in code or comments inside a label; an escape before a blank line.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const code = words(maskText("[see `]` here](foo?$select=one) after $x$ quickly."));
+	assert.ok(code.includes("after") && code.includes("quickly.") && !code.some((w) => w.includes("select")), JSON.stringify(code));
+	const cm = words(maskText("[see %%]%% here](foo?$q=1) after $x$ quickly."));
+	assert.ok(cm.includes("after") && !cm.some((w) => w.includes("$q")), JSON.stringify(cm));
+	for (const nl of ["\n", "\r\n"]) {
+		const esc = words(maskText("[first\\" + nl + nl + "second](url) quickly."));
+		assert.ok(esc.some((w) => w.includes("(url)")), JSON.stringify(esc));
+	}
+	const t0 = performance.now();
+	for (const s of ["[`".repeat(150000), "[``a".repeat(75000), "[%%".repeat(100000), "[<!--".repeat(60000)]) maskText(s);
+	assert.ok(performance.now() - t0 < 4000, "spans in link scans stay linear");
+}
+
 console.log("mask-hardening: ok");

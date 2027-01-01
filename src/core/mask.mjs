@@ -1094,18 +1094,81 @@ function linkAt(text, open, scan) {
  */
 function linkScan(text) {
 	const close = new Int32Array(text.length).fill(-1);
+	// Paragraph number of every offset: a code span or comment closes only in its own paragraph.
+	const para = new Int32Array(text.length);
+	for (let i = 0, n = 0; i < text.length; i++) {
+		para[i] = n;
+		if (text[i] === "\n" && isBlankLineBreak(text, i)) n++;
+	}
+	const spans = spanCloser(text);
 	const open = [];
 	for (let i = 0; i < text.length; i++) {
 		const c = text[i];
-		if (c === "\\") {
+		// An escape is never of a line break: `[first\` before a blank line must still end there.
+		if (c === "\\" && text[i + 1] !== "\n") {
 			i++;
 			continue;
 		}
-		if (c === "\n" && isBlankLineBreak(text, i)) open.length = 0;
-		else if (c === "[") open.push(i);
+		if (c === "\n" && isBlankLineBreak(text, i)) {
+			open.length = 0;
+			continue;
+		}
+		// Brackets inside inline code or a comment are text: `[see \`]\` here](…)` is one link.
+		if (c === "`" || (c === "%" && text[i + 1] === "%") || (c === "<" && text.startsWith("<!--", i))) {
+			const end = spans(i);
+			if (end !== -1 && para[end - 1] === para[i]) {
+				i = end - 1;
+				continue;
+			}
+			if (c === "`") while (text[i + 1] === "`") i++; // a literal run, whole
+			continue;
+		}
+		if (c === "[") open.push(i);
 		else if (c === "]" && open.length > 0) close[open.pop()] = i;
 	}
 	return { close, links: new Map() };
+}
+
+/**
+ * For linkScan: where the code span (a run of N backticks to the next run of exactly N), the
+ * `%%` comment or the `<!-- -->` comment opening at `i` ends, or -1. Each kind remembers its
+ * last answer, so a run of openers with one far closer (or none) costs one search, not one each.
+ */
+function spanCloser(text) {
+	const found = new Map();
+	const lookup = (key, from, search) => {
+		const memo = found.get(key);
+		if (memo && from >= memo.from && (memo.at === -1 || from <= memo.at)) return memo.at;
+		const at = search(from);
+		found.set(key, { from, at });
+		return at;
+	};
+	return (i) => {
+		if (text[i] === "%") {
+			const at = lookup("%%", i + 2, (from) => text.indexOf("%%", from));
+			return at === -1 ? -1 : at + 2;
+		}
+		if (text[i] === "<") {
+			const at = lookup("-->", i + 4, (from) => text.indexOf("-->", from));
+			return at === -1 ? -1 : at + 3;
+		}
+		let n = 0;
+		while (text[i + n] === "`") n++;
+		const ticks = "`".repeat(n);
+		const at = lookup(n, i + n, (from) => {
+			let k = text.indexOf(ticks, from);
+			while (k !== -1) {
+				let start = k;
+				while (start > from && text[start - 1] === "`") start--;
+				let end = k;
+				while (text[end] === "`") end++;
+				if (end - start === n) return start;
+				k = text.indexOf(ticks, end);
+			}
+			return -1;
+		});
+		return at === -1 ? -1 : at + n;
+	};
 }
 
 /**
