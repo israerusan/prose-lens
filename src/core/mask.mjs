@@ -996,9 +996,10 @@ function opensFenceLine(text, start) {
 /**
  * The link after `](`, from `start` (just after the `(`): where its destination ends, and
  * where the whole link ends (after its closing `)`), or -1 when it is no link. The one reading
- * for urlZones and maskMarkdownLinks, so the two cannot drift: a destination is zoned exactly
- * when it is masked as a link, and a candidate that is no link (`<!-- ](foo-->`, an unclosed
- * `(`) zones nothing, so a `$` after it keeps its meaning.
+ * for urlZones and maskMarkdownLinks, so the two cannot drift: urlZones zones a link's tail
+ * (destination and title) when that link parses, and a candidate that is no link
+ * (`<!-- ](foo-->`, an unclosed `(`) zones nothing, so a `$` after it keeps its meaning. The
+ * label rules match too (LABEL), up to the linear-time limits noted at maskMarkdownLinks.
  */
 function readLink(text, start) {
 	const { end: destEnd, depth } = destinationEnd(text, start);
@@ -1075,22 +1076,36 @@ function linkTailEnd(text, at) {
  */
 export function urlZones(text) {
 	const zones = new Uint8Array(text.length);
-	// The latest `[` on this line with no `]` since: a `](` is a link start only after a label,
-	// as maskMarkdownLinks requires (`[label](`, the label up to 300 characters). Without it,
-	// `<!-- ](foo-->$x$)` zoned the math after a comment as a destination.
+	// The latest `[` with no `]` since and no blank line between: a `](` is a link start only
+	// after a label, as LINK_START reads one (up to 300 characters, across a soft line break).
+	// Without it, `<!-- ](foo-->$x$)` zoned the math after a comment as a destination.
 	let labelOpen = -1;
+	let lineHasText = false;
 	for (let i = 0; i < text.length; i++) {
 		const c = text[i];
-		if (c === "\n") labelOpen = -1;
-		else if (c === "[") labelOpen = i;
+		if (c === "\n") {
+			if (!lineHasText) labelOpen = -1;
+			lineHasText = false;
+		} else if (c !== " " && c !== "\t" && c !== "\r") lineHasText = true;
+		if (c === "[") labelOpen = i;
+		else if (c === "]" && text[i + 1] !== "(") labelOpen = -1;
 		if (c === "]" && text[i + 1] === "(") {
-			const labelled = labelOpen !== -1 && i - labelOpen <= 301;
+			const open = labelOpen;
+			const labelled = open !== -1 && i - open <= 301;
 			labelOpen = -1;
 			if (!labelled) continue;
 			const { destEnd, end } = readLink(text, i + 2);
-			if (end !== -1) zones.fill(1, i + 2, destEnd);
-			// Past what was read either way: rescanning it from inside was quadratic.
-			if (destEnd > i + 2) i = destEnd - 1;
+			if (end === -1) {
+				// Past what was read: rescanning it from inside was quadratic.
+				if (destEnd > i + 2) i = destEnd - 1;
+				continue;
+			}
+			// The whole tail, the title too: a `$` in `"About $PATH"` is no math either.
+			zones.fill(1, i + 2, end);
+			// An image that is the whole label of an outer link (`[![alt](img)](url)`, a badge):
+			// the outer `](` right after it is labelled by the outer `[`.
+			if (open >= 2 && text[open - 1] === "!" && text[open - 2] === "[" && text[end] === "]") labelOpen = open - 2;
+			i = end - 1;
 			continue;
 		}
 		// After `_` too: `_https://…_` is an emphasised URL.
@@ -1161,10 +1176,35 @@ function maskWikilinks(text, out) {
 }
 
 /** [text](url) and ![alt](url): keep `text`, mask the brackets and the whole (url). */
+/**
+ * A label and the `](` after it: up to 300 characters, across a soft line break but not a
+ * blank line (a hard-wrapped note wraps link text too). urlZones reads labels the same way.
+ */
+const LABEL = String.raw`(?:[^\]\n]|\n(?![ \t]*(?:\n|$))){0,300}`;
+
 function maskMarkdownLinks(text, out) {
-	// The label by regex, the rest by destinationEnd and linkTailEnd: a length-capped regex for
-	// the destination let a long one (a pasted data-URI image) through as one 200-syllable word.
-	const re = /(!?)\[([^\]\n]{0,300})\]\(/g;
+	// An image that is a link's whole label (`[![alt](img)](url)`, a badge or a linked
+	// screenshot): all of it is markup, the alt text included. Read first: the generic pass
+	// below takes the inner image for a link whose text is `![alt`, and misses the outer one.
+	const badge = new RegExp(String.raw`\[!\[` + LABEL + String.raw`\]\(`, "g");
+	let b;
+	while ((b = badge.exec(text)) !== null) {
+		const inner = readLink(text, b.index + b[0].length);
+		if (inner.end === -1 || text[inner.end] !== "]" || text[inner.end + 1] !== "(") {
+			badge.lastIndex = Math.max(badge.lastIndex, inner.destEnd);
+			continue;
+		}
+		const outer = readLink(text, inner.end + 2);
+		if (outer.end === -1) {
+			badge.lastIndex = Math.max(badge.lastIndex, outer.destEnd);
+			continue;
+		}
+		blank(out, b.index, outer.end);
+		badge.lastIndex = outer.end;
+	}
+	// The label by regex, the rest by readLink: a length-capped regex for the destination let
+	// a long one (a pasted data-URI image) through as one 200-syllable word.
+	const re = new RegExp(String.raw`(!?)\[(` + LABEL + String.raw`)\]\(`, "g");
 	let m;
 	while ((m = re.exec(text)) !== null) {
 		const start = m.index;

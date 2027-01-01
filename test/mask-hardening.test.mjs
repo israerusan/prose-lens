@@ -389,4 +389,18 @@ function mask(text) {
 	assert.deepEqual(words(maskText("See [a](x?$id=1) then $m$ ok.")), ["See", "a", "then", "ok."]);
 }
 
+// Round 13 (Claude): badges, titles with `$`, `]` without `(`, wrapped labels.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	assert.deepEqual(words(maskText("[![Build status is really quickly failing](badge.svg)](docs/build.md) is great.")), ["is", "great."]);
+	assert.deepEqual(words(maskText("[![alt](img.png)](rel/path?$top=5) text and $y$ more words here.")), ["text", "and", "more", "words", "here."]);
+	const title = words(maskText("See [bash docs](https://gnu.org/bash \"About $PATH\") and you will really learn it quickly. It is $x$ here."));
+	assert.deepEqual(title, ["See", "bash", "docs", "and", "you", "will", "really", "learn", "it", "quickly.", "It", "is", "here."]);
+	const disp = words(maskText("See [docs](rel.md \"$$ block\") and quickly go.\n\nLater $$x$$ text."));
+	assert.deepEqual(disp, ["See", "docs", "and", "quickly", "go.", "Later", "text."]);
+	assert.ok(!words(maskText("Pick [one] or](?$q) then quickly $y$ here.")).some((w) => w.includes("$q")));
+	assert.deepEqual(words(maskText("[wrapped\nlabel](notes/Some-File.md) end.")), ["wrapped", "label", "end."]);
+	assert.deepEqual(words(maskText("[not\n\na label](x) end.")).includes("label](x)"), true);
+}
+
 console.log("mask-hardening: ok");

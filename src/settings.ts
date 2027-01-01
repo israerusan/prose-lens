@@ -35,6 +35,9 @@ export interface ProseLensSettings {
 	schemaVersion: number;
 }
 
+/** The least gap between the long and very-long sentence thresholds, enforced in one rule. */
+export const SENTENCE_THRESHOLD_GAP = 1;
+
 /**
  * Bounds for every numeric setting, in one place, so the sliders and the loader cannot
  * disagree about what a legal value is.
@@ -44,9 +47,6 @@ export interface ProseLensSettings {
  * responding entirely — and the setting's own description framed raising it as the safe
  * option. A ceiling the machine can actually meet is not a limitation, it is the feature.
  */
-/** The least gap between the long and very-long sentence thresholds, enforced in one rule. */
-export const SENTENCE_THRESHOLD_GAP = 1;
-
 export const BOUNDS = {
 	longSentenceWords: { min: 15, max: 45 },
 	veryLongSentenceWords: { min: 25, max: 70 },
