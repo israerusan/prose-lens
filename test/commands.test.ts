@@ -72,7 +72,7 @@ function setup(
 	};
 	registerCommands(fake as unknown as ProseLensPlugin);
 
-	const openMenu = () => {
+	const openMenu = (other = false) => {
 		const items: Array<{ title: string; click: () => void }> = [];
 		const menu = {
 			addItem: (cb: (item: unknown) => void) => {
@@ -87,7 +87,7 @@ function setup(
 			},
 		};
 		assert.ok(menuHandler, "the editor-menu handler is registered");
-		menuHandler(menu, editor);
+		menuHandler(menu, other ? { ...editor } : editor);
 		return items;
 	};
 	const command = (id: string) => {
@@ -196,4 +196,14 @@ assert.equal(
 	assert.match(items[0].title, /as an adverb\)$/);
 	// 1.1.5: an ignore silences the word under every rule, and the label says so.
 	assert.match(items[0].title, /^Ignore "slowly" everywhere/);
+}
+
+// --- right-click in an editor that is not the active note's (a Canvas card, a hover preview) ---
+// The marks held are the active note's; matching another editor's cursor against them offered
+// to ignore a word that editor never showed, everywhere.
+{
+	const text = "Honestly, I think the plan works.";
+	const { openMenu } = setup(text, text.indexOf("think") + 2);
+	assert.equal(openMenu(true).length, 0, "no ignore offered from a different editor");
+	assert.equal(openMenu().length, 1, "and still offered in the note itself");
 }

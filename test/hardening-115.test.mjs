@@ -34,3 +34,12 @@ console.log("hardening-115: ok");
 	assert.equal(adverbs("Step one: Carefully remove the cover."), 1, "after a colon");
 	assert.equal(adverbs("Then Emily arrived and Kelly left."), 0, "names mid-sentence are still names");
 }
+
+// Round 3: a closing quote before a name does not make it a sentence start.
+{
+	const { analyze: run } = await import("../src/core/ruleEngine.mjs");
+	const adverbs = (doc) => run(doc, { isPro: true }).marks.filter((m) => m.rule === "adverb").map((m) => m.word);
+	assert.deepEqual(adverbs('"We should go," Rowly said.'), [], "a closing quote, then a name");
+	assert.deepEqual(adverbs("Authors I reread: Priestly and others."), ["priestly"], "a colon still opens a clause (accepted)");
+	assert.deepEqual(adverbs('She said "Slowly" and left.'), ["slowly"], "an opening quote at a word boundary");
+}

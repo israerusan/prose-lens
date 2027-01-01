@@ -139,3 +139,50 @@ console.log("mask-hardening: ok");
 		assert.equal(maskText(def).trim(), "", def);
 	}
 }
+
+// Round 3 (Codex #1): syntax inside a block comment is comment text. A fence, a heading-shaped
+// line or a setext underline inside `%% … %%` or `<!-- … -->` no longer swallows the closer.
+{
+	const visible = (doc) => words(maskText(doc));
+	for (const doc of [
+		"%% hidden\n```\n%%\nProse was quickly written.",
+		"<!-- hidden\n```\n-->\nProse was quickly written.",
+		"%% hidden\n# %%\nProse was quickly written.",
+		"%%\nhidden\n===\n%%\nProse was quickly written.",
+		"%% hidden\n| a | b |\n|---|---|\n%%\nProse was quickly written.",
+	]) {
+		assert.deepEqual(visible(doc), ["Prose", "was", "quickly", "written."], JSON.stringify(doc));
+		assert.equal(maskText(doc).length, doc.length);
+	}
+	// What follows the closer on its line is prose; a second comment on that line still hides.
+	assert.deepEqual(visible("%% a\nb %% seen %% not seen %% too"), ["seen", "too"]);
+	// A fence before the comment still wins: a `%%` inside code is code, not an opener.
+	assert.deepEqual(visible("```\n%%\n```\nProse here. %% x %% end"), ["Prose", "here.", "end"]);
+	// A `%%` inside an inline code span does not open a comment across lines.
+	assert.deepEqual(visible("Use `%%` to comment.\nNext line here.\n%% real %%"), ["Use", "to", "comment.", "Next", "line", "here."]);
+	// Unclosed: literal, and fences after it still work.
+	assert.deepEqual(visible("%% never closed\n```\ncode\n```\nProse."), ["%%", "never", "closed", "Prose."]);
+}
+
+// Round 3 (Codex #3): an escaped dollar is a literal dollar, in inline and display math.
+{
+	assert.deepEqual(words(maskText("A \\$x and \\$y were quickly written.")), ["A", "\\$x", "and", "\\$y", "were", "quickly", "written."]);
+	assert.deepEqual(words(maskText("\\$$ not math \\$$ visible.")), ["\\$$", "not", "math", "\\$$", "visible."]);
+	// An even run of backslashes does not escape: `\\\\$y$` is a backslash, then math.
+	assert.deepEqual(words(maskText("A $x$ and \\\\$y$ ok.")), ["A", "and", "\\\\", "ok."]);
+	assert.ok(rules("A \\$x and \\$y were quickly written.").includes("passive"), "the words between are marked again");
+}
+
+// Round 3 (Codex #4): a definition's destination and title may follow on the next lines.
+{
+	assert.deepEqual(words(maskText("[read carefully][ref]\n\n[ref]:\n  https://example.com")), ["read", "carefully"]);
+	assert.deepEqual(
+		words(maskText('[read carefully][ref]\n\n[ref]: https://example.com\n  "Title"\nNext para.')),
+		["read", "carefully", "Next", "para."],
+		"a title on the next line belongs to the definition"
+	);
+	// The line after a destination that is not a title is a paragraph of its own.
+	assert.deepEqual(words(maskText("[ref]:\n  https://example.com\nNot a title here.\n\n[ref]")), ["Not", "a", "title", "here.", "ref"]);
+	// Still not under a paragraph line.
+	assert.ok(words(maskText("Prose before\n[ref]:\n  https://example.com")).includes("[ref]:"));
+}

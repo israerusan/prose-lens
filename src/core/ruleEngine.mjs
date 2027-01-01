@@ -61,21 +61,29 @@ const PHRASE_RULES = [
 ];
 
 /**
+ * True when the word at `at` opens a quotation or follows a colon, so it is capitalised for
+ * that reason. A straight quote opens only at a word boundary (a space, the line start, a
+ * bracket): in `"We should go," Rowly said.` the quote before Rowly closes, and Rowly is a name.
+ */
+function opensClause(text, at) {
+	let i = at - 1;
+	while (i >= 0 && (text[i] === " " || text[i] === "\t")) i--;
+	if (i < 0) return false;
+	const c = text[i];
+	if (c === ":" || c === "\u201C" || c === "\u2018") return true;
+	if (c !== '"' && c !== "'") return false;
+	if (i !== at - 1) return false; // a space between quote and word: the quote closed something
+	const before = i > 0 ? text[i - 1] : "\n";
+	return before === " " || before === "\t" || before === "\n" || before === "(" || before === "[";
+}
+
+/**
  * Analyze a document.
  *
  * @param {string} text raw note content
  * @param {Partial<import("./types.d.mts").RuleOptions>} [options]
  * @returns {import("./types.d.mts").Analysis}
  */
-/** True when the text before `at` (skipping spaces) is an opening quote or a colon. */
-function opensClause(text, at) {
-	let i = at - 1;
-	while (i >= 0 && (text[i] === " " || text[i] === "\t")) i--;
-	if (i < 0) return false;
-	const c = text[i];
-	return c === ":" || c === '"' || c === "\u201C" || c === "'" || c === "\u2018" || c === "(" || c === "\u2014";
-}
-
 export function analyze(text, options = {}) {
 	const opts = {
 		...DEFAULT_RULE_OPTIONS,

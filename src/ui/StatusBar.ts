@@ -14,11 +14,7 @@ import type { SkipReason } from "../editor/proseLensExtension";
 export class StatusBar {
 	constructor(private el: HTMLElement) {
 		this.el.addClass("pl-status");
-		// Set once, in the constructor, NOT in render(). render() returns early for a wordless
-		// note and for a disabled grade, and an element with no text and no tooltip is a
-		// zero-width invisible click target — which is what the one mouse-discoverable route
-		// to the panel used to be.
-		this.el.setAttr("title", "Prose Lens — click to open the prose panel");
+
 	}
 
 	/** The status-bar element, so the plugin can register its click handler on it. */
@@ -29,6 +25,8 @@ export class StatusBar {
 	render(analysis: Analysis | null, enabled: boolean, skipped: SkipReason | null = null): void {
 		this.el.empty();
 		this.el.removeAttribute("aria-label");
+		// Turned off means gone, not a blank padded slot that still shows a tooltip on hover.
+		this.el.toggle(enabled);
 		if (!enabled) return;
 
 		// Saying nothing is what made a skipped note look like a broken plugin. It costs one
@@ -43,9 +41,13 @@ export class StatusBar {
 			this.el.setAttr("aria-label", `${describeSkip(skipped)} Click to open the prose panel.`);
 			return;
 		}
-		this.el.setAttr("title", "Prose Lens — click to open the prose panel");
-
-		if (!analysis || analysis.stats.words === 0) return;
+		if (!analysis || analysis.stats.words === 0) {
+			// Still the one mouse-discoverable route to the panel, so never an empty, invisible
+			// click target: a short word, with the same tooltip as everywhere else.
+			this.el.setText("Prose");
+			this.el.setAttr("aria-label", "Prose Lens: no prose to grade in this note yet. Click to open the prose panel.");
+			return;
+		}
 
 		const { grade, flesch, words } = analysis.stats;
 		this.el.setText(`Grade ${grade.toFixed(1)} · ${easeLabel(flesch)}`);

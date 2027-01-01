@@ -41,20 +41,17 @@ export async function loadSettingsFile(io, dir, now) {
 }
 
 /**
- * Serializes writes to one file. Each write runs after the previous one
- * settles and takes its snapshot AT ITS TURN, so a slow earlier write can
- * never land last with an older copy. A failed write rejects to its own caller
- * only; the writes queued behind it still run.
- */
-/**
  * data.json after a change made elsewhere (sync, another device): the settings object, or null to
- * keep what is in memory. Null for our own last write (Obsidian reports those too), and for a file
- * that is not a JSON object. A half-synced file is the usual case mid-session, and unlike at load
- * the settings in memory are good: "damaged, use defaults" would replace them, and the next save
- * would write the defaults over the file.
+ * keep what is in memory. Null when the file already says what memory says (our own write, which
+ * Obsidian reports too), and for a file that is not a JSON object. A half-synced file is the usual
+ * case mid-session, and unlike at load the settings in memory are good: "damaged, use defaults"
+ * would replace them, and the next save would write the defaults over the file.
+ *
+ * Compared with memory, not with our last write: another device putting the file back to the
+ * text we last wrote is a real change when memory has moved on since.
  */
-export function parseExternalSettings(raw, lastWritten) {
-	if (raw === lastWritten) return null;
+export function parseExternalSettings(raw, inMemory) {
+	if (raw === inMemory) return null;
 	try {
 		const parsed = JSON.parse(raw);
 		return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
@@ -63,16 +60,33 @@ export function parseExternalSettings(raw, lastWritten) {
 	}
 }
 
+/**
+ * Serializes writes to one file. Each write runs after the previous one
+ * settles and takes its snapshot AT ITS TURN, so a slow earlier write can
+ * never land last with an older copy. A failed write rejects to its own caller
+ * only; the writes queued behind it still run.
+ */
 export class SerialWriter {
 	/** @param {(data: string) => Promise<void>} writeFn */
 	constructor(writeFn) {
 		this.writeFn = writeFn;
 		this.tail = Promise.resolve();
+		this.queued = 0;
+	}
+
+	/** True while a write is queued or running: the file is about to say what memory says. */
+	get pending() {
+		return this.queued > 0;
 	}
 
 	/** @param {() => string} snapshot */
 	write(snapshot) {
+		this.queued++;
 		const next = this.tail.then(() => this.writeFn(snapshot()));
+		const done = () => {
+			this.queued--;
+		};
+		next.then(done, done);
 		this.tail = next.catch(() => undefined);
 		return next;
 	}

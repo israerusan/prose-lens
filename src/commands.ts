@@ -100,8 +100,12 @@ export function registerCommands(plugin: ProseLensPlugin): void {
 			// mark compared the CURRENT cursor to STALE offsets and offered to ignore whatever
 			// mark used to sit there, so the marks are mapped into today's coordinates first.
 			const offset = editor.posToOffset(cursor);
-			const view = info instanceof MarkdownView ? info : plugin.activeMarkdownView();
-			const map = view ? plugin.offsetMapper(view) : (at: number) => at;
+			// The marks held are the active note's. An editor that is not that note's (a Canvas
+			// card, a hover preview) would match its cursor against another note's offsets and
+			// offer to ignore a word it never showed, everywhere.
+			const view = plugin.activeMarkdownView();
+			if (!view || view.editor !== editor || (info instanceof MarkdownView && info !== view)) return;
+			const map = plugin.offsetMapper(view);
 			const marks = (plugin.currentAnalysis()?.marks ?? []).map((entry) => ({
 				...entry,
 				from: map(entry.from),

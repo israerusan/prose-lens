@@ -15,9 +15,11 @@ export type LoadOutcome =
 
 export function loadSettingsFile(io: SettingsIO, dir: string, now: number): Promise<LoadOutcome>;
 
-export function parseExternalSettings(raw: string, lastWritten: string | null): Record<string, unknown> | null;
+export function parseExternalSettings(raw: string, inMemory: string | null): Record<string, unknown> | null;
 
 export class SerialWriter {
 	constructor(writeFn: (data: string) => Promise<void>);
 	write(snapshot: () => string): Promise<void>;
+	/** True while a write is queued or running. */
+	readonly pending: boolean;
 }

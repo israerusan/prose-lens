@@ -104,8 +104,14 @@ export class ProsePanelView extends ItemView {
 		// Enter or Space on a focused row does what a click does, so the rows work from the
 		// keyboard and for screen readers (they are announced as buttons).
 		this.registerDomEvent(this.contentEl, "keydown", (event) => {
-			if (event.key !== "Enter" && event.key !== " ") return;
 			const target = event.targetNode;
+			// The rhythm map is ONE tab stop (up to 600 bars stood between the legend and the Pro
+			// sections); the arrow keys move along it.
+			if (target?.instanceOf(HTMLElement) && target.hasClass("pl-bar") && this.moveAlongBars(target, event.key)) {
+				event.preventDefault();
+				return;
+			}
+			if (event.key !== "Enter" && event.key !== " ") return;
 			if (!target?.instanceOf(HTMLElement) || target.getAttr("role") !== "button") return;
 			event.preventDefault();
 			this.activate(target);
@@ -119,6 +125,25 @@ export class ProsePanelView extends ItemView {
 			this.activate(target);
 		});
 		this.render();
+	}
+
+	/** Arrow keys, Home and End along the rhythm map, with a roving tab stop. */
+	private moveAlongBars(bar: HTMLElement, key: string): boolean {
+		const bars = Array.from(bar.parentElement?.querySelectorAll<HTMLElement>(".pl-bar") ?? []);
+		const at = bars.indexOf(bar);
+		const next =
+			key === "ArrowRight" || key === "ArrowDown" ? at + 1
+			: key === "ArrowLeft" || key === "ArrowUp" ? at - 1
+			: key === "Home" ? 0
+			: key === "End" ? bars.length - 1
+			: -2;
+		if (next === -2) return false;
+		const to = bars[Math.max(0, Math.min(bars.length - 1, next))];
+		if (!to) return true;
+		bar.setAttr("tabindex", "-1");
+		to.setAttr("tabindex", "0");
+		to.focus();
+		return true;
 	}
 
 	/** What a click (or Enter/Space) on a panel element does. */
@@ -309,7 +334,7 @@ export class ProsePanelView extends ItemView {
 			row.createSpan({ cls: "pl-legend-count", text: String(count) });
 			if (count > 0) {
 				row.dataset.plRule = rule.id;
-				row.setAttr("aria-label", `${count} ${rule.name.toLowerCase()} — go to the next one`);
+				row.setAttr("aria-label", `${rule.name}: ${count} — go to the next one`);
 				makeActivatable(row);
 			}
 		}
@@ -444,6 +469,7 @@ export class ProsePanelView extends ItemView {
 				step === 1 ? `${length} words` : `Sentences ${first + 1}–${last}: longest ${length} words`;
 			bar.setAttr("aria-label", label);
 			makeActivatable(bar);
+			if (map.childElementCount > 1) bar.setAttr("tabindex", "-1"); // one tab stop for the map
 			bar.dataset.plTarget = this.target(analysis.sentences[index].from);
 		}
 
@@ -486,7 +512,8 @@ export class ProsePanelView extends ItemView {
 			row.createSpan({ cls: "pl-echo-term", text: echo.term });
 			row.createSpan({ cls: "pl-echo-count", text: `${echo.count}×` });
 			row.dataset.plEcho = echo.term;
-			row.setAttr("aria-label", `${echo.count} times — go to the next one`);
+			// aria-label replaces the row's text for a screen reader, so it must carry the word.
+			row.setAttr("aria-label", `${echo.term}: ${echo.count} times — go to the next one`);
 			makeActivatable(row);
 		}
 	}

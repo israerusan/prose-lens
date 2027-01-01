@@ -173,9 +173,15 @@ function maskFencedCode(text, out) {
 	let open = null; // { char, length, depth, indent }
 	/** Content column of the list item the current lines belong to, or -1 outside a list. */
 	let itemContent = -1;
+	let prevBlank = true;
+	const comments = new CommentScanner(text, out);
+	const lines = lineRanges(text);
 
-	for (const { from, to } of lineRanges(text)) {
+	for (let index = 0; index < lines.length; index++) {
+		const { from, to } = lines[index];
 		const raw = text.slice(from, to);
+		const wasBlank = prevBlank;
+		prevBlank = raw.trim() === "";
 		const { start, depth } = lineContext(raw);
 		let fence = fenceAt(raw, start);
 
@@ -233,7 +239,101 @@ function maskFencedCode(text, out) {
 		if (fence) {
 			open = { ...fence, depth, indent };
 			blank(out, from, to);
+			continue;
 		}
+		// Not a fence: a comment opened on this line runs, in document order, to its closer, and
+		// everything in between is comment text. A fence or a heading-shaped line inside it is not
+		// syntax; resolved later, the fence pass opened a fence inside the comment that swallowed
+		// the closer and the prose after it, and a heading-shaped closer line was blanked whole.
+		// A line that is likely indented code (four columns after a blank, outside a list) is
+		// left to the later passes, which know it is code.
+		if (wasBlank && own >= 4 && itemContent < 0) continue;
+		const end = comments.scan(from + start, to);
+		if (end > to) {
+			while (index + 1 < lines.length && lines[index + 1].from <= end) index++;
+			itemContent = -1;
+			prevBlank = false;
+		}
+	}
+}
+
+/**
+ * Finds `%% … %%` and `<!-- … -->` comments that span lines, for maskFencedCode, and blanks
+ * them. A one-line comment is stepped over and left to maskInlineCode, which pairs it the same
+ * way. Code spans on the line are skipped (a `%%` in code is code). Each kind's closer is found
+ * with one indexOf; once a kind has no closer left, its later openers are literal, so the scan
+ * stays linear however many unclosed openers a note holds.
+ */
+class CommentScanner {
+	constructor(text, out) {
+		this.text = text;
+		this.out = out;
+		/** Per backtick-run length: the position from which no closing run of that length exists. */
+		this.noCloser = new Map();
+		this.dead = { "%%": false, "<!--": false };
+	}
+
+	/** Scan [from, to); returns the offset just past the last comment closed (beyond `to` when one spanned lines). */
+	scan(from, to) {
+		const text = this.text;
+		let end = to;
+		let i = from;
+		let reach = to;
+		while (i < end) {
+			const char = text[i];
+			if (char === "`") {
+				let length = 0;
+				while (text[i + length] === "`") length++;
+				let slashes = 0;
+				while (text[i - 1 - slashes] === "\\") slashes++;
+				i += length;
+				if (slashes % 2 === 1) continue;
+				const close = this.codeCloser(i, end, length);
+				if (close !== -1) i = close;
+				continue;
+			}
+			const kind = char === "%" && text[i + 1] === "%" ? "%%" : char === "<" && text.startsWith("<!--", i) ? "<!--" : null;
+			if (kind === null || this.dead[kind] || this.out[i] === SPACE) {
+				i++;
+				continue;
+			}
+			const closer = kind === "%%" ? "%%" : "-->";
+			const at = text.indexOf(closer, i + kind.length);
+			if (at === -1) {
+				this.dead[kind] = true;
+				i += kind.length;
+				continue;
+			}
+			const stop = at + closer.length;
+			if (stop > end) {
+				// Spans lines: comment text to its closer, then keep scanning the closer's line.
+				blank(this.out, i, stop);
+				const lineEnd = text.indexOf("\n", stop);
+				end = lineEnd === -1 ? text.length : lineEnd;
+				reach = stop > to ? Math.max(stop, to + 1) : reach;
+			}
+			i = stop;
+		}
+		return reach;
+	}
+
+	/** Position just past a run of exactly `length` backticks in [from, end), or -1. */
+	codeCloser(from, end, length) {
+		const failed = this.noCloser.get(length);
+		if (failed !== undefined && from >= failed.from && end <= failed.end) return -1;
+		const text = this.text;
+		for (let i = from; i < end; ) {
+			if (text[i] !== "`") {
+				i++;
+				continue;
+			}
+			let run = 0;
+			while (text[i + run] === "`") run++;
+			if (run === length) return i + run;
+			i += run;
+		}
+		this.noCloser.set(length, { from, end });
+		return -1;
 	}
 }
 
@@ -579,6 +679,11 @@ function maskInlineCode(text, out) {
 			i += 2;
 			continue;
 		}
+		if (char === "$" && isEscaped(text, i)) {
+			// `\$` is a literal dollar: it neither opens nor closes inline or display math.
+			i += 1;
+			continue;
+		}
 		if (char === "$" && text[i + 1] === "$") {
 			runs.push({ start: i, length: 2, paragraph, line, key: -3, opens: true, block: true });
 			i += 2;
@@ -664,6 +769,13 @@ function maskInlineCode(text, out) {
 		blank(out, opener.start, closer.start + closer.length);
 		consumedUntil = closer.start + closer.length;
 	}
+}
+
+/** True when the character at `index` follows an odd run of backslashes. */
+function isEscaped(text, index) {
+	let slashes = 0;
+	while (text[index - 1 - slashes] === "\\") slashes++;
+	return slashes % 2 === 1;
 }
 
 /** True when the newline at `index` is followed by a line that is blank. */
@@ -752,7 +864,9 @@ function maskReferenceLinks(text, out) {
 	const labels = new Set();
 	// One destination token (or <…>), then at most a quoted or parenthesised title, then the end
 	// of the line: `[Update]: the server was moved` is a line of prose, not a definition.
-	const definition = /^[ ]{0,3}\[([^\]\n^][^\]\n]{0,299})\]:[ \t]*(?:<[^>\n]*>|\S+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
+	// CommonMark lets the destination follow on the next line (`[id]:` then `  https://…`), and
+	// the title follow the destination's line; either spelled out here, one line break each.
+	const definition = /^[ ]{0,3}\[([^\]\n^][^\]\n]{0,299})\]:[ \t]*(?:\n[ \t]*)?(?:<[^>\n]*>|\S+)(?:(?:[ \t]+|[ \t]*\n[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
 	let m;
 	while ((m = definition.exec(text)) !== null) {
 		if (m.index > 0) {

@@ -14,8 +14,9 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   file directly. A file that won't parse at startup is copied aside, byte for
   byte, before defaults load; one that can't be read holds every save for the
   session instead of writing defaults over your license key, ignore list and
-  paused notes. A half-synced file arriving mid-session is ignored rather than
-  replacing good settings, and a failed save says so once.
+  paused notes, until the file can be read again. A half-synced file arriving
+  mid-session is ignored rather than replacing good settings, and a failed save
+  says so once.
 - **The settings tab no longer rebuilds under you.** Each of your own saves was
   reported back as an outside change, so every toggle re-read the file and
   redrew the tab, dropping keyboard focus and eating keystrokes in the license
@@ -23,17 +24,23 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
 - **Undo restores a mark.** Deleting a marked word and undoing it brought the
   word back without its mark.
 - **Names aren't adverbs.** Emily, Kelly and other capitalised -ly words inside
-  a sentence are no longer marked. An adverb opening a quotation or following a
-  colon (`"Slowly, now."`, `Step one: Carefully…`) still is.
+  a sentence are no longer marked, including right after dialogue
+  (`"We should go," Rowly said.`). An adverb opening a quotation or following
+  a colon (`"Slowly, now."`, `Step one: Carefully…`) still is.
 - **What the mask hides matches what Obsidian shows:** an HTML comment ends at
   its first `-->`, even with a `<!--` inside it; inline math, code and
   comments are paired in one pass, so a backtick inside `$…$` no longer hides
-  the next sentence; long comments and `$$` blocks are no longer cut at 5,000
-  characters; indented code inside a blockquote is code; reference links keep
-  only their visible text, and a line like `[Update]: the server was moved` is
-  prose, not a link definition.
+  the next sentence; a code fence or heading inside a `%%` comment is comment
+  text; an escaped `\$` is a dollar sign, not math; long comments and `$$`
+  blocks are no longer cut at 5,000 characters; indented code inside a
+  blockquote is code; reference links keep only their visible text (including
+  a definition whose link is on the next line), and a line like
+  `[Update]: the server was moved` is prose, not a link definition.
 - **Long-sentence tint and sentence heat no longer paint inline code and math**
-  inside the sentence.
+  inside the sentence; bold, italics, links and tags stay part of it.
+- **"Since you opened this note" starts when you open it.** Edits typed before
+  the first analysis (which waits for a pause in typing) were folded into the
+  starting point, so the revision delta showed no change for them.
 - **Passive marks can be ignored.** The right-click item now reads `Ignore
   "was written" everywhere (marked as a passive phrase)`, says it applies
   everywhere, and isn't offered while marks are off.
@@ -48,10 +55,17 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   spaces is treated as no key.
 - **Reading view:** panel rows scroll the rendered note; next/previous mark
   reuses one notice instead of stacking them.
-- **Keyboard and contrast:** panel rows and rhythm bars are keyboard buttons
-  and keep focus while the panel updates as you type; one tooltip instead of
-  two; the rhythm map scrolls past 320px; every rule has its own underline
-  shape, and long sentences stay visible in forced-colors mode.
+- **Keyboard, screen readers and contrast:** panel rows are keyboard buttons
+  and keep focus while the panel updates as you type; the rhythm map is one tab
+  stop, walked with the arrow keys, instead of up to 600; echo rows announce
+  their word; one tooltip instead of two; the rhythm map scrolls past 320px;
+  every rule has its own underline shape, and long sentences stay visible in
+  forced-colors mode.
+- **Status bar:** turning the grade off removes the item instead of leaving a
+  blank gap, and a note with nothing to grade says "Prose" instead of nothing.
+- **The ignore menu only offers words from the note you're in.** Right-clicking
+  in a Canvas card or a hover preview matched that editor against the active
+  note's marks.
 - **The revision delta** has a doubled-words row, and uses the same rule names
   as settings.
 - No first-run welcome after a settings recovery.

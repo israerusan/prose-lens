@@ -36,6 +36,52 @@ function markClass(mark: Mark): string {
 	return base;
 }
 
+/** Space, tab, line feed, carriage return: the whitespace the mask keeps as it is. */
+function isSpace(code: number): boolean {
+	return code === 32 || code === 9 || code === 10 || code === 13;
+}
+
+/** The characters a code span, math or an inline comment starts with: ` $ % <. */
+function opensEmbed(code: number): boolean {
+	return code === 96 || code === 36 || code === 37 || code === 60;
+}
+
+/**
+ * The parts of [from, to) that are prose, for a paint that spans a whole sentence: split around
+ * each inline code span, math and inline comment inside it, and nowhere else. Bold, italics,
+ * links and tags are masked too, but they are part of the sentence; splitting at them gave one
+ * sentence a "starts here" bar before every emphasised word. One logical sentence, one count,
+ * several painted pieces. Linear in the range.
+ */
+export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, from: number, to: number): Array<[number, number]> {
+	const { masked, source } = analysis;
+	const hidden = (i: number): boolean => masked.charCodeAt(i) === 32 && !isSpace(source.charCodeAt(i));
+	const out: Array<[number, number]> = [];
+	let start = from;
+	let i = from;
+	while (i < to) {
+		if (!hidden(i)) {
+			i++;
+			continue;
+		}
+		let end = i;
+		while (end < to && (hidden(end) || (isSpace(source.charCodeAt(end)) && end + 1 < to && hidden(end + 1)))) end++;
+		if (opensEmbed(source.charCodeAt(i))) {
+			let a = start;
+			let b = i;
+			while (b > a && isSpace(source.charCodeAt(b - 1))) b--;
+			while (a < b && isSpace(source.charCodeAt(a))) a++;
+			if (b > a) out.push([a, b]);
+			start = end;
+		}
+		i = end;
+	}
+	let a = start;
+	while (a < to && isSpace(source.charCodeAt(a))) a++;
+	if (to > a) out.push([a, to]);
+	return out;
+}
+
 /**
  * Build the full decoration set for a document.
  *
@@ -46,37 +92,6 @@ function markClass(mark: Mark): string {
  * build than the analysis that produced it, and building it once per analysis rather
  * than once per scroll frame keeps scrolling completely free.
  */
-/**
- * The parts of [from, to) that are prose: split at every run the mask blanked (inline code,
- * math, a URL) — a masked space where the source has a non-space. One logical sentence, one
- * count, several painted pieces. Linear in the range.
- */
-/** Space, tab, line feed, carriage return: the whitespace the mask keeps as it is. */
-function isSpace(code: number): boolean {
-	return code === 32 || code === 9 || code === 10 || code === 13;
-}
-
-export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, from: number, to: number): Array<[number, number]> {
-	const { masked, source } = analysis;
-	const out: Array<[number, number]> = [];
-	let start = -1;
-	for (let i = from; i < to; i++) {
-		const hidden = masked.charCodeAt(i) === 32 && !isSpace(source.charCodeAt(i));
-		if (hidden) {
-			if (start >= 0) out.push([start, i]);
-			start = -1;
-		} else if (start < 0) start = i;
-	}
-	if (start >= 0) out.push([start, to]);
-	// Trim the whitespace a split leaves at a piece's edges, and drop pieces that are only that.
-	const trimmed: Array<[number, number]> = [];
-	for (let [a, b] of out) {
-		while (a < b && isSpace(source.charCodeAt(a))) a++;
-		while (b > a && isSpace(source.charCodeAt(b - 1))) b--;
-		if (b > a) trimmed.push([a, b]);
-	}
-	return trimmed;
-}
 
 export function buildDecorations(analysis: Analysis, settings: ProseLensSettings): DecorationSet {
 	const ranges: Array<{ from: number; to: number; value: Decoration }> = [];

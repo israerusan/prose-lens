@@ -101,19 +101,10 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	/** Opening state per note, for the Pro revision delta. Session-scoped, never persisted. */
 	private baselines = new Map<string, Baseline>();
 	private saveTimer: number | null = null;
-	/** Every data.json write, one at a time, each with the settings as they are at its turn. */
-	/**
-	 * The text of our own last write. Obsidian reports every change to data.json, ours included
-	 * (only saveData marks a write as the plugin's own), so without this each toggle re-read the
-	 * file and rebuilt the settings tab under the user's keyboard focus.
-	 */
-	private lastWritten: string | null = null;
 	/** False after a load that fell back to defaults: no first-run welcome on top of that notice. */
 	private loadedCleanly = true;
-	private writer = new SerialWriter((data) => {
-		this.lastWritten = data;
-		return this.app.vault.adapter.write(this.dataPath(), data);
-	});
+	/** Every data.json write, one at a time, each with the settings as they are at its turn. */
+	private writer = new SerialWriter((data) => this.app.vault.adapter.write(this.dataPath(), data));
 	/**
 	 * data.json exists but could not be read (or backed up): nothing is written this session,
 	 * so the only copy of the ignore list, the mutes and the license key is never overwritten.
@@ -155,6 +146,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 				// never fire an editor update on the way back to it, so blanking here left the
 				// status bar empty and the panel showing the PREVIOUS note's numbers.
 				const path = file?.path ?? null;
+				this.captureOpeningText(path);
 				this.activeAnalysis = path ? (this.analyses.get(path) ?? null) : null;
 				this.activeSkip = path ? (this.skips.get(path) ?? null) : null;
 				this.statusBar?.render(
@@ -286,10 +278,9 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	}
 
 	/**
-	 * data.json, read directly (loadData hides a corrupt file as "no settings"). A file that
-	 * doesn't parse is copied aside byte for byte and defaults are used; one that can't be read
-	 * at all holds every write this session. `onLoad` says whether this is the startup read,
-	 * which is the only one allowed to change the held state.
+	 * data.json at startup, read directly (loadData hides a corrupt file as "no settings"). A file
+	 * that doesn't parse is copied aside byte for byte and defaults are used; one that can't be
+	 * read at all holds every write until a later read succeeds (onExternalSettingsChange).
 	 */
 	private async readSettingsFile(): Promise<unknown> {
 		const path = this.dataPath();
@@ -319,6 +310,24 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 * here, and unlike at load the settings in memory are good: treating it as "damaged, use
 	 * defaults" replaced them, and the next save wrote the defaults over the file.
 	 */
+	/**
+	 * data.json was unreadable at startup (a sync client holding it, say) and has changed since.
+	 * Read it properly now: if it loads, it replaces the session's defaults and writes resume.
+	 * Otherwise a paying user stayed on Free, with no ignore list, until a restart.
+	 */
+	private async retryHeldLoad(): Promise<void> {
+		const path = this.dataPath();
+		const outcome = await loadSettingsFile(this.app.vault.adapter, path.slice(0, path.length - "/data.json".length), Date.now());
+		if (outcome.kind !== "ok" || !this.settingsHeld) return;
+		this.settingsHeld = false;
+		this.loadedCleanly = true;
+		this.settings = normalizeSettings(outcome.data);
+		await this.refreshLicense();
+		this.applySettings();
+		if (this.settingTab?.containerEl.isConnected) this.settingTab.display();
+		new Notice(`${PRODUCT_NAME}: its settings file can be read again, so your settings are back.`);
+	}
+
 	private async readExternalChange(): Promise<unknown> {
 		let raw: string;
 		try {
@@ -326,14 +335,21 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		} catch {
 			return null;
 		}
-		return parseExternalSettings(raw, this.lastWritten);
+		// Obsidian reports every change to data.json, ours included (only saveData marks a write
+		// as the plugin's own). The file saying exactly what memory says is nothing to apply; it
+		// used to re-read and rebuild the settings tab under the user's keyboard focus per toggle.
+		return parseExternalSettings(raw, this.serializeSettings());
+	}
+
+	private serializeSettings(): string {
+		return JSON.stringify(this.settings, null, 2);
 	}
 
 	/** Write data.json now; rejects if the write fails (saveData would have hidden it). */
 	private async writeSettings(): Promise<void> {
 		if (this.settingsHeld) return;
 		try {
-			await this.writer.write(() => JSON.stringify(this.settings, null, 2));
+			await this.writer.write(() => this.serializeSettings());
 		} catch (error) {
 			console.error(`[${PRODUCT_NAME}] settings could not be saved`, error);
 			if (!this.warnedWriteFailure) {
@@ -367,8 +383,13 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 * arrived, so it wins. (Obsidian 1.5.7+; older versions never call it.)
 	 */
 	async onExternalSettingsChange(): Promise<void> {
-		if (this.saveTimer !== null) return;
-		if (this.settingsHeld) return; // the file was unreadable at load; nothing to merge into
+		// A save is scheduled or being written: the event is (almost always) an earlier write of
+		// ours, and applying it would roll the newer change back. Ours lands last either way.
+		if (this.saveTimer !== null || this.writer.pending) return;
+		if (this.settingsHeld) {
+			await this.retryHeldLoad();
+			return;
+		}
 		const stored = await this.readExternalChange();
 		if (stored === null) return; // our own write, half-synced or unreadable: keep what is in memory
 		const loaded = normalizeSettings(stored);
@@ -532,11 +553,27 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		return this.activeAnalysis;
 	}
 
+	/**
+	 * "Since you opened this note" starts HERE, not at the first analysis: that one waits for a
+	 * pause in typing, so edits made straight after opening were folded into the baseline and
+	 * the delta showed no change for them. file-open fires once the leaf holds the note and
+	 * before anyone can have typed in it. The empty signature has the baseline scored lazily,
+	 * under whatever the settings are when the panel first asks (currentBaseline).
+	 */
+	private captureOpeningText(path: string | null): void {
+		if (!path || this.baselines.has(path)) return;
+		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (view?.file?.path !== path) return; // the first analysis takes the baseline instead
+		this.baselines.set(path, { text: view.editor.getValue(), signature: "", snapshot: snapshot(null) });
+	}
+
 	currentBaseline(): Snapshot | null {
 		const path = this.activeMarkdownView()?.file?.path;
 		if (!path) return null;
 		const baseline = this.baselines.get(path);
-		if (!baseline) return null;
+		// No live analysis (paused, or over the size limit): nothing to compare, and scoring the
+		// opening text would run the very analysis the size limit exists to prevent.
+		if (!baseline || !this.analyses.has(path)) return null;
 		const signature = analysisSignature(this.settings);
 		if (baseline.signature !== signature) {
 			// Settings moved since the note was opened: re-score the opening text under them, once.

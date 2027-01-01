@@ -12,7 +12,31 @@ import { loadSettingsFile, parseExternalSettings, SerialWriter } from "../src/co
 	assert.equal(parseExternalSettings("", null), null, "emptied mid-write");
 	assert.equal(parseExternalSettings("[]", null), null, "not a settings object");
 	assert.equal(parseExternalSettings("null", null), null);
-	assert.equal(parseExternalSettings(good, good), null, "our own write echoed back");
+	assert.equal(parseExternalSettings(good, good), null, "the file says what memory says");
+	// Another device putting the file back to text we wrote earlier is still a change, when
+	// memory has moved on since (round 3: that revert used to be ignored, then overwritten).
+	const moved = JSON.stringify({ licenseKey: "PL-abc", ignoredWords: ["real", "new"] });
+	assert.deepEqual(parseExternalSettings(good, moved), { licenseKey: "PL-abc", ignoredWords: ["real"] });
+}
+
+// pending is true from the moment a write is queued until it settles, failed or not.
+{
+	let release;
+	const writer = new SerialWriter(() => new Promise((resolve) => (release = resolve)));
+	assert.equal(writer.pending, false);
+	const first = writer.write(() => "a");
+	assert.equal(writer.pending, true);
+	await Promise.resolve();
+	release();
+	await first;
+	await Promise.resolve();
+	assert.equal(writer.pending, false);
+	const failing = new SerialWriter(async () => {
+		throw new Error("disk full");
+	});
+	await failing.write(() => "x").catch(() => undefined);
+	await Promise.resolve();
+	assert.equal(failing.pending, false, "a failed write is no longer pending");
 }
 
 function memIO(files = {}, { failRead = false, failWrite = false } = {}) {
