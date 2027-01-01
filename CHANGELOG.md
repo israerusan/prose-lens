@@ -34,13 +34,17 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   its first `-->`, even with a `<!--` inside it; inline math, code and
   comments are paired in one pass, so a backtick inside `$…$` no longer hides
   the next sentence; a code fence or heading inside a `%%` comment is comment
-  text, and a comment opener or backtick line inside math is math; an escaped `\$` is a dollar sign, not math; long comments and `$$`
+  text, and a comment opener or backtick line inside math is math; a code span
+  running on to the next line hides what is inside it, and neither it nor a
+  stray `$$` in prose can pair with backticks or an `echo $$` in a later code
+  block (both hid the rest of the note); an escaped `\$` is a dollar sign, not
+  math; long comments and `$$`
   blocks are no longer cut at 5,000 characters; indented code inside a
   blockquote is code; reference links keep only their visible text (including
   a definition whose link is on the next line), and a line like
   `[Update]: the server was moved` is prose, not a link definition.
 - **Long-sentence tint and sentence heat no longer paint inline code and math**
-  inside the sentence (even wrapped in bold); bold, italics, links and tags
+  inside the sentence (even wrapped in bold); bold, italics, links, HTML tags and tags
   stay part of it.
 - **"Since you opened this note" starts when you open it.** Edits typed before
   the first analysis (which waits for a pause in typing) were folded into the
