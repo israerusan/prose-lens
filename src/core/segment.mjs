@@ -174,20 +174,22 @@ function joinAbbreviations(chunk, spans) {
 	const joined = [];
 	for (const span of spans) {
 		const last = joined[joined.length - 1];
-		if (last && endsInAbbreviation(chunk.slice(last.from, last.to))) last.to = span.to;
+		if (last && endsInAbbreviation(chunk.slice(last.from, last.to), chunk.slice(span.from, span.to))) last.to = span.to;
 		else joined.push({ ...span });
 	}
 	return joined;
 }
 
-function endsInAbbreviation(sentence) {
+function endsInAbbreviation(sentence, next) {
 	const m = /(?:^|[\s(["'\u201c\u2018])([A-Za-z]+(?:\.[A-Za-z]+)*)\.\s*$/.exec(sentence);
 	if (!m) return false;
 	const word = m[1];
 	if (word.length === 1) {
-		// An initial: "J. R. R. Tolkien", "George R. R. Martin": first in its sentence, or after a
-		// capitalised word or another initial. Not "plan A." or "vitamin C." ending a sentence.
+		// An initial: "J. R. R. Tolkien", "George R. R. Martin": first in its sentence, after a
+		// capitalised word or another initial, or before another initial ("He met J. R. R. …").
+		// Not "plan A." or "vitamin C." ending a sentence.
 		if (word < "A" || word > "Z") return false;
+		if (/^\s*[A-Z]\.(?:\s|$)/.test(next)) return true;
 		const before = sentence.slice(0, m.index + m[0].indexOf(word)).trimEnd();
 		const prev = /(\S+)$/.exec(before)?.[1];
 		return prev === undefined || /^[A-Z]/.test(prev);

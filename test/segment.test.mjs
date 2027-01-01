@@ -72,6 +72,7 @@ assert.ok(Date.now() - started < 5000, "segmentation of a large document must no
 	assert.equal(count("The meeting with Dr. Alvarez and Prof. Nguyen ran long because St. Paul's was closed. Then we left."), 2);
 	assert.equal(count("J. R. R. Tolkien wrote it. It sold well."), 2);
 	assert.equal(count("George R. R. Martin wrote it. It sold."), 2);
+	assert.equal(count("He met J. R. R. Tolkien there. Then he left."), 2);
 	assert.equal(count("See e.g. the appendix, or Fig. 3 there. Done."), 2);
 	// A sentence that really ends on one still ends.
 	assert.equal(count("We tried plan A. It failed."), 2);
