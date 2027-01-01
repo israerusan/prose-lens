@@ -46,6 +46,19 @@ function isSpace(code: number): boolean {
  * comment (`%%`, `<!--`). A lone `%` (a URL's `%20`) or `<` (an `<em>` tag) is markup
  * inside the sentence, and splitting there gave it a second "starts here" bar.
  */
+/** The `>` closing the HTML tag at `k`, stepping over quoted attribute values (`title="a > b"`), or -1. */
+function tagEnd(source: string, k: number, limit: number): number {
+	let quote = 0;
+	for (let j = k + 1; j < limit; j++) {
+		const c = source.charCodeAt(j);
+		if (quote !== 0) {
+			if (c === quote) quote = 0;
+		} else if (c === 34 || c === 39) quote = c;
+		else if (c === 62) return j;
+	}
+	return -1;
+}
+
 function opensEmbed(source: string, k: number): boolean {
 	const code = source.charCodeAt(k);
 	if (code === 96 || code === 36) return true;
@@ -78,7 +91,7 @@ export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, fro
 		for (let k = i; k < end && !embed; k++) {
 			// A link's destination and an HTML tag are markup, whatever they hold: a `$` in
 			// `(https://x.test/$id)` or a backtick in a title attribute is not an embed.
-			const skipTo = source.startsWith("](", k) ? source.indexOf(")", k + 2) : source.charCodeAt(k) === 60 && !source.startsWith("<!--", k) ? source.indexOf(">", k + 1) : -1;
+			const skipTo = source.startsWith("](", k) ? source.indexOf(")", k + 2) : source.charCodeAt(k) === 60 && !source.startsWith("<!--", k) ? tagEnd(source, k, end) : -1;
 			if (skipTo !== -1 && skipTo < end) {
 				k = skipTo;
 				continue;

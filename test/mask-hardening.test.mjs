@@ -257,4 +257,20 @@ function mask(text) {
 	assert.ok(m.includes("quickly") && m.includes("team."), JSON.stringify(m));
 }
 
+// Round 7: a comment spanning lines inside a list item keeps the list; a `$` in a link
+// destination or a bare URL does not pair with later math.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const inList = words(maskText("- item %% comment\n  still comment %%\n  ```js\n  code\n\nOutside prose quickly."));
+	assert.ok(inList.includes("quickly.") && !inList.includes("code"), JSON.stringify(inList));
+	const ended = words(maskText("- item %% comment\nstill %%\n  ```js\n  code\n```\nAfter."));
+	assert.ok(ended.includes("After."), "a comment that ends the list: the later fence is a root fence and closes " + JSON.stringify(ended));
+	const link = words(maskText("See [this](https://example.com/$id) and quickly finish $x$ here."));
+	assert.ok(link.includes("quickly") && link.includes("finish") && !link.includes("$x$"), JSON.stringify(link));
+	const graph = words(maskText("Filter with [select](https://graph.microsoft.com/v1.0/me?$select=id) and it is really fast, then page with [top](https://graph.microsoft.com/v1.0/me?$top=5)."));
+	assert.ok(graph.includes("really") && !graph.some((w) => w.includes("top=5")), JSON.stringify(graph));
+	const bare = words(maskText("Call https://g.test/me?$select=id and it is really fast, then https://g.test/me?$top=5 works."));
+	assert.ok(bare.includes("really") && bare.includes("works."), JSON.stringify(bare));
+}
+
 console.log("mask-hardening: ok");

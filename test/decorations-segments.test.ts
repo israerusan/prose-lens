@@ -52,3 +52,9 @@ console.log("decorations-segments: ok");
 	const real = "Words `code` and [x](https://y.test) and more.";
 	assert.equal(proseSegments({ source: real, masked: maskText(real) }, 0, real.length).length, 2, "a real code span still splits");
 }
+
+// Round 7: a quoted attribute holding `>` and `$` is still one tag.
+{
+	const src = 'Some <span title="a > $x">long</span> words here.';
+	assert.equal(proseSegments({ source: src, masked: maskText(src) }, 0, src.length).length, 1);
+}

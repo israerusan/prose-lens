@@ -250,11 +250,17 @@ function maskFencedCode(text, out) {
 		if (wasBlank && own >= 4 && itemContent < 0) continue;
 		const end = comments.scan(from + start, to);
 		if (end > to) {
-			while (index + 1 < lines.length && lines[index + 1].from <= end) index++;
-			// A comment or `$$` block spanning lines ends the list; a code span wrapped inside a
-			// list item does not. Reset for one, a fence opened later in the item became a root
-			// fence and, still unclosed, hid every paragraph after the list.
-			if (comments.blockReach) itemContent = -1;
+			// The spanned lines are skipped, but the list they sit in is tracked through them: it
+			// ends only if one of them is an unindented line, as anywhere else. Reset whenever a
+			// comment, `$$` block or wrapped code span spanned lines, a fence opened later in the
+			// item became a root fence and, still unclosed, hid every paragraph after the list.
+			while (index + 1 < lines.length && lines[index + 1].from <= end) {
+				index++;
+				if (itemContent < 0) continue;
+				const skipped = text.slice(lines[index].from, lines[index].to);
+				const body = quoteBody(skipped, lineContext(skipped).depth);
+				if (body.trim() !== "" && leadingWidth(body) < 2) itemContent = -1;
+			}
 			prevBlank = false;
 		}
 	}
@@ -291,8 +297,6 @@ class CommentScanner {
 	/** Scan [from, to); returns the offset just past the last comment closed (beyond `to` when one spanned lines). */
 	scan(from, to) {
 		const text = this.text;
-		/** Whether the reach past `to` came from a comment or `$$` block (not a wrapped code span). */
-		this.blockReach = false;
 		let end = to;
 		let i = from;
 		let reach = to;
@@ -350,7 +354,6 @@ class CommentScanner {
 						const lineEnd = text.indexOf("\n", stop);
 						end = lineEnd === -1 ? text.length : lineEnd;
 						reach = stop > to ? Math.max(stop, to + 1) : reach;
-						if (stop > to) this.blockReach = true;
 					}
 					i = stop;
 					continue;
@@ -386,7 +389,6 @@ class CommentScanner {
 				const lineEnd = text.indexOf("\n", stop);
 				end = lineEnd === -1 ? text.length : lineEnd;
 				reach = stop > to ? Math.max(stop, to + 1) : reach;
-				if (stop > to) this.blockReach = true;
 			}
 			i = stop;
 		}
@@ -842,6 +844,24 @@ function maskInlineCode(text, out) {
 		if (char === "%" && text[i + 1] === "%") {
 			runs.push({ start: i, length: 2, paragraph, key: -1, opens: true, block: true });
 			i += 2;
+			continue;
+		}
+		if (char === "]" && text[i + 1] === "(") {
+			// A link destination is a URL, not prose: a `$` in `(https://x.test/$id)` paired with
+			// the next math on the line and hid the words between. Stepped over whole when it
+			// closes on this line and holds no backtick (which could belong to a code span).
+			let close = i + 2;
+			while (close < text.length && text[close] !== ")" && text[close] !== "\n" && text[close] !== "`") close++;
+			if (text[close] === ")") {
+				i = close + 1;
+				continue;
+			}
+		}
+		if ((char === "h" || char === "H") && /^https?:\/\//i.test(text.slice(i, i + 8)) && !/[\w$]/.test(text[i - 1] ?? " ")) {
+			// A bare URL likewise: `https://…/me?$select=id` is one token, not the opening of math.
+			let stop = i;
+			while (stop < text.length && !/[\s`]/.test(text[stop])) stop++;
+			i = stop;
 			continue;
 		}
 		if (char === "$" && isEscaped(text, i)) {
