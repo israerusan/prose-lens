@@ -155,13 +155,31 @@ function sentenceSpans(chunk) {
 }
 
 /**
- * Words whose period does not end a sentence: titles before a name, and abbreviations that
- * are followed by more of the sentence. Not "etc.", "Inc." or "Co.", which often do end one.
+ * Words whose period never ends a sentence: titles before a name, and abbreviations that are
+ * always followed by more of it. Not "etc.", "Inc.", "Co.", "Jr." or "Sr.", which often do
+ * end one ("I met Martin Luther King Jr. He spoke.").
  */
 const ABBREVIATIONS = new Set([
-	"mr", "mrs", "ms", "mx", "dr", "prof", "st", "sr", "jr", "rev", "hon", "gen", "col", "capt",
-	"lt", "sgt", "gov", "sen", "rep", "pres", "mt", "ft", "vs", "cf", "fig", "figs", "no", "nos",
-	"vol", "ch", "approx", "e.g", "i.e",
+	"mr", "mrs", "ms", "mx", "dr", "prof", "rev", "hon", "gen", "col", "capt", "lt", "sgt", "gov",
+	"sen", "rep", "pres", "vs", "cf", "approx", "e.g", "i.e",
+]);
+
+/** Saint, Mount, Fort before a name ("St. Paul's"), but a street after one ("Elm St. The …"). */
+const PLACE_TITLES = new Set(["st", "mt", "ft"]);
+
+/** Only before a number: "Fig. 3", "No. 5", "Vol. 2"; "I said no." ends a sentence. */
+const NUMBERED = new Set(["fig", "figs", "no", "nos", "vol", "ch"]);
+
+/**
+ * Words that open a new sentence after an initial-like letter ("plan A. It failed."): the
+ * letter ended that sentence. Before any other capitalised word the letter is an initial
+ * ("I met J. Tolkien").
+ */
+const SENTENCE_OPENERS = new Set([
+	"a", "an", "the", "i", "it", "its", "he", "she", "we", "they", "you", "this", "that", "these",
+	"those", "there", "then", "but", "and", "or", "so", "yet", "if", "when", "while", "after",
+	"before", "in", "on", "at", "for", "with", "as", "my", "our", "his", "her", "their", "your",
+	"now", "here", "what", "why", "how", "no", "yes", "not", "all", "some", "each", "every",
 ]);
 
 /**
@@ -184,17 +202,23 @@ function endsInAbbreviation(sentence, next) {
 	const m = /(?:^|[\s(["'\u201c\u2018])([A-Za-z]+(?:\.[A-Za-z]+)*)\.\s*$/.exec(sentence);
 	if (!m) return false;
 	const word = m[1];
+	const lower = word.toLowerCase();
+	const before = sentence.slice(0, m.index + m[0].indexOf(word)).trimEnd();
+	const prev = /(\S+)$/.exec(before)?.[1];
+	const nextWord = /^\s*([^\s]+)/.exec(next)?.[1] ?? "";
 	if (word.length === 1) {
-		// An initial: "J. R. R. Tolkien", "George R. R. Martin": first in its sentence, after a
-		// capitalised word or another initial, or before another initial ("He met J. R. R. …").
-		// Not "plan A." or "vitamin C." ending a sentence.
+		// An initial: "J. R. R. Tolkien", "George R. R. Martin", "I met J. Tolkien". Not "plan A."
+		// or "vitamin C." ending a sentence: after a lowercase word, the letter is an initial only
+		// before another initial or a word that does not usually open a sentence.
 		if (word < "A" || word > "Z") return false;
-		if (/^\s*[A-Z]\.(?:\s|$)/.test(next)) return true;
-		const before = sentence.slice(0, m.index + m[0].indexOf(word)).trimEnd();
-		const prev = /(\S+)$/.exec(before)?.[1];
-		return prev === undefined || /^[A-Z]/.test(prev);
+		if (prev === undefined || /^[A-Z]/.test(prev)) return true;
+		if (/^[A-Z]\.$/.test(nextWord)) return true;
+		return /^[A-Z]/.test(nextWord) && !SENTENCE_OPENERS.has(nextWord.replace(/[^A-Za-z]/g, "").toLowerCase());
 	}
-	return ABBREVIATIONS.has(word.toLowerCase());
+	if (ABBREVIATIONS.has(lower)) return true;
+	if (PLACE_TITLES.has(lower)) return prev === undefined || !/^[A-Z]/.test(prev);
+	if (NUMBERED.has(lower)) return /^\d/.test(nextWord);
+	return false;
 }
 
 /** Fallback splitter: terminal punctuation followed by whitespace. */

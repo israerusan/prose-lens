@@ -1187,7 +1187,11 @@ function linkScan(text) {
 		if ((c === "h" || c === "H" || c === "w" || c === "W") && (i === 0 || !/[A-Za-z0-9$]/.test(text[i - 1]))) {
 			const head = text.slice(i, i + 8).toLowerCase();
 			if (head.startsWith("http://") || head.startsWith("https://") || head.startsWith("www.")) {
-				i = bareUrlEnd(text, i) - 1;
+				// Not past a `%%` in it: that opens a comment (with its own brackets) whatever precedes
+				// it. (bareUrlEnd already stops at `<` and a backtick.)
+				const end = bareUrlEnd(text, i);
+				const comment = text.slice(i, end).indexOf("%%"); // within the URL only: linear
+				i = (comment !== -1 ? i + comment : end) - 1;
 				continue;
 			}
 		}

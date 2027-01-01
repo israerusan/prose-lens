@@ -495,4 +495,14 @@ function mask(text) {
 	assert.ok(performance.now() - t0 < 2000, "URLs in link text stay linear");
 }
 
+// Round 19: a `%%` inside a bare URL in link text still opens a comment for linkScan.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const w = words(maskText("[see www.example.com/%% hidden ] %% label](target/$filter=bad) and $x$ clearly after"));
+	assert.ok(!w.some((x) => x.includes("target")) && w.includes("and") && w.includes("clearly"), JSON.stringify(w));
+	const t0 = performance.now();
+	maskText("[www.a ".repeat(50000));
+	assert.ok(performance.now() - t0 < 2000, "URL comment check stays linear");
+}
+
 console.log("mask-hardening: ok");
