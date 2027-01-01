@@ -484,4 +484,15 @@ function mask(text) {
 	assert.ok(performance.now() - t0 < 2000, "math in labels on one long line stays linear");
 }
 
+// Round 18: a bare URL's `$` inside link text is no math opener.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const w = words(maskText("[see www.example.com/$foo](really/$filter=abc) and $x$ clearly after"));
+	assert.ok(!w.some((x) => x.includes("really")) && w.includes("and") && w.includes("after"), JSON.stringify(w));
+	const t0 = performance.now();
+	maskText("[www.".repeat(60000));
+	maskText("[a www.x$y](z) ".repeat(20000));
+	assert.ok(performance.now() - t0 < 2000, "URLs in link text stay linear");
+}
+
 console.log("mask-hardening: ok");

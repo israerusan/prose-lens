@@ -1182,6 +1182,15 @@ function linkScan(text) {
 			if (c === "`") while (text[i + 1] === "`") i++; // a literal run, whole
 			continue;
 		}
+		// A bare URL in link text, as urlZones reads one (no bracket can be in it): its `$`
+		// (`www.example.com/$foo`) is a character, not math that skipped the label's `]`.
+		if ((c === "h" || c === "H" || c === "w" || c === "W") && (i === 0 || !/[A-Za-z0-9$]/.test(text[i - 1]))) {
+			const head = text.slice(i, i + 8).toLowerCase();
+			if (head.startsWith("http://") || head.startsWith("https://") || head.startsWith("www.")) {
+				i = bareUrlEnd(text, i) - 1;
+				continue;
+			}
+		}
 		// Inline math inside link text is text too: `[range $x \in (0, 1]$ details](…)`. Only
 		// there (a `$` outside a label is the math pass's business), by the math pass's rules
 		// (maskInlineCode): an opener not before a space or digit, the first closer after it (not
