@@ -206,3 +206,13 @@ console.log("mask-hardening: ok");
 	// An unclosed $$ is literal, and fences after it still work.
 	assert.deepEqual(words(maskText("$$ never closed\n```\ncode\n```\nProse.")), ["$$", "never", "closed", "Prose."]);
 }
+
+// Round 5: a code span running on to the next line of its paragraph hides its contents from
+// the block pass, so a `$$` or `<!--` inside it opens nothing.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	assert.deepEqual(words(maskText("Before `code $$\nmore code` then quickly.\n\nLater $$ done.")), ["Before", "then", "quickly.", "Later", "$$", "done."]);
+	assert.deepEqual(words(maskText("Before `code <!--\nmore` then quickly.\n\nLater --> done.")), ["Before", "then", "quickly.", "Later", "-->", "done."]);
+	// A blank line ends the paragraph: an unmatched backtick does not reach past it.
+	assert.deepEqual(words(maskText("A `tick\n\nB $$ x $$ c")), ["A", "`tick", "B", "c"]);
+}

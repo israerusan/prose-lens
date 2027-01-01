@@ -277,6 +277,8 @@ class CommentScanner {
 		this.dead = { "%%": false, "<!--": false, $$: false };
 		/** The last inline-math closer search: {from, end, found}, reused while it still answers. */
 		this.dollarMemo = null;
+		/** The last paragraph end found: {from, end}, reused for later positions inside it. */
+		this.paraMemo = null;
 	}
 
 	/** Scan [from, to); returns the offset just past the last comment closed (beyond `to` when one spanned lines). */
@@ -294,8 +296,17 @@ class CommentScanner {
 				while (text[i - 1 - slashes] === "\\") slashes++;
 				i += length;
 				if (slashes % 2 === 1) continue;
-				const close = this.codeCloser(i, end, length);
-				if (close !== -1) i = close;
+				// A code span may run on to later lines of its paragraph (maskInlineCode pairs it
+				// there); read on this line only, the `$$` or `<!--` inside it opened math or a
+				// comment that hid the prose after the span.
+				const close = this.codeCloser(i, this.paragraphEnd(i), length);
+				if (close === -1) continue;
+				if (close > end) {
+					const lineEnd = text.indexOf("\n", close);
+					end = lineEnd === -1 ? text.length : lineEnd;
+					reach = Math.max(reach, close, to + 1);
+				}
+				i = close;
 				continue;
 			}
 			if (char === "$") {
@@ -361,6 +372,17 @@ class CommentScanner {
 			i = stop;
 		}
 		return reach;
+	}
+
+	/** Where the paragraph holding `from` ends: its next blank line, or the end of the text. */
+	paragraphEnd(from) {
+		const text = this.text;
+		if (this.paraMemo && from >= this.paraMemo.from && from < this.paraMemo.end) return this.paraMemo.end;
+		let at = text.indexOf("\n", from);
+		while (at !== -1 && !isBlankLineBreak(text, at)) at = text.indexOf("\n", at + 1);
+		const end = at === -1 ? text.length : at;
+		this.paraMemo = { from, end };
+		return end;
 	}
 
 	/** The next unescaped `$$` at or after `from`, or -1. */

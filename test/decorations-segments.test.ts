@@ -32,3 +32,13 @@ console.log("decorations-segments: ok");
 	const pieces = proseSegments({ source: src, masked: maskText(src) }, 0, src.length).map(([a, b]) => src.slice(a, b));
 	assert.ok(!pieces.some((piece) => piece.includes("code")), JSON.stringify(pieces));
 }
+
+// Round 5: an HTML tag or a URL's %20 is markup inside the sentence, not an embed.
+{
+	for (const src of ["Some <em>very</em> long words here.", "See [the page](https://x.test/a%20b) for more words."]) {
+		const pieces = proseSegments({ source: src, masked: maskText(src) }, 0, src.length);
+		assert.equal(pieces.length, 1, `${src}: ${JSON.stringify(pieces)}`);
+	}
+	const comment = "Words %%note%% more words and <!-- c --> the end.";
+	assert.equal(proseSegments({ source: comment, masked: maskText(comment) }, 0, comment.length).length, 3, "comments still split");
+}

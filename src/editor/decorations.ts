@@ -42,8 +42,16 @@ function isSpace(code: number): boolean {
 }
 
 /** The characters a code span, math or an inline comment starts with: ` $ % <. */
-function opensEmbed(code: number): boolean {
-	return code === 96 || code === 36 || code === 37 || code === 60;
+/**
+ * Whether source[k] starts an embed the paint must split around: a code span, math, or a
+ * comment (`%%`, `<!--`). A lone `%` (a URL's `%20`) or `<` (an `<em>` tag) is markup
+ * inside the sentence, and splitting there gave it a second "starts here" bar.
+ */
+function opensEmbed(source: string, k: number): boolean {
+	const code = source.charCodeAt(k);
+	if (code === 96 || code === 36) return true;
+	if (code === 37) return source.charCodeAt(k + 1) === 37;
+	return code === 60 && source.startsWith("<!--", k);
 }
 
 /**
@@ -68,7 +76,7 @@ export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, fro
 		while (end < to && (hidden(end) || (isSpace(source.charCodeAt(end)) && end + 1 < to && hidden(end + 1)))) end++;
 		// Anywhere in the run, not just its first character: **`code`** starts with the bold.
 		let embed = false;
-		for (let k = i; k < end && !embed; k++) embed = opensEmbed(source.charCodeAt(k));
+		for (let k = i; k < end && !embed; k++) embed = opensEmbed(source, k);
 		if (embed) {
 			let a = start;
 			let b = i;

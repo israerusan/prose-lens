@@ -600,6 +600,8 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 				this.openingReads.delete(path);
 				// Replaces a baseline a first analysis may have set from an already-edited editor.
 				this.baselines.set(path, { text, signature: "", snapshot: snapshot(null) });
+				// A read slower than the first analysis: that render said "No baseline yet".
+				this.refreshPanels();
 			},
 			() => {
 				// Unreadable: the next analysis takes the baseline from the editor, as before.
