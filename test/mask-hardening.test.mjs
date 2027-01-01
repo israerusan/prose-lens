@@ -515,6 +515,10 @@ function mask(text) {
 	assert.ok(/quickly/.test(maskText("Look \\![quickly][id] now.\n\n[id]: https://example.com")), "escaped bang: visible link text");
 	assert.ok(!/quickly/.test(maskText("Look ![quickly][id] now.\n\n[id]: https://example.com")), "a real image's alt text is hidden");
 	assert.ok(/quickly/.test(maskText("Look \\![quickly] now.\n\n[quickly]: https://example.com")), "shortcut form too");
+	assert.ok(!/logo/.test(maskText("See \\\\![the logo][logo] here.\n\n[logo]: https://x.y/logo.png")), "an escaped backslash, then a real image");
+	assert.ok(!/logo/.test(maskText("See \\\\![the logo] here.\n\n[the logo]: https://x.y/logo.png")), "shortcut image after an escaped backslash");
+	assert.equal(maskText("Caf&eacute; and don&rsquo;t"), "Caf&eacute; and don&rsquo;t", "references inside a word stay");
+	assert.equal(maskText("fish &chips; here"), "fish &chips; here", "an unknown name is shown as typed");
 	const table = maskText("Name | Value\n--- | ---\nquickly\nnext | row");
 	assert.ok(/quickly/.test(table) && /next/.test(table), "a pipe-less line ends the table, as Obsidian renders it");
 }

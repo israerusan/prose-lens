@@ -114,8 +114,9 @@ assert.ok(Date.now() - started < 5000, "segmentation of a large document must no
 		["> Ask Dr. Nearly about it.", 1],
 		["**Then** Dr. Lee arrived.", 1],
 	]) assert.equal(count(text), n, text);
-	// Lettered options on their own lines are one sentence each, not glued to the line above.
-	assert.deepEqual(sentencesOf("A. Background\nB. Scope\nC. Plan").map((s) => s.text.trim()), ["A. Background", "B. Scope", "C. Plan"]);
+	// A hard-wrapped line that starts with an initial is still the same sentence.
+	assert.equal(count("Most readers first meet the genre through the books of\nJ. R. R. Tolkien, whose maps and languages still set\nthe standard that later writers are measured against."), 1);
+	assert.equal(count("> It was written by\n> J. R. R. Tolkien in the end."), 1);
 	// Runs of joins stay linear (the joined sentence's whole text was re-read per join).
 	const started = Date.now();
 	sentencesOf("J. ".repeat(50000));

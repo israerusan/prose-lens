@@ -16,9 +16,8 @@ import { countSyllables } from "./syllables.mjs";
 /** A word is a run of letters that may contain apostrophes/hyphens inside it. */
 const WORD_RE = /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’’-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g;
 
-/** Lines that always stand alone rather than joining the paragraph above them (a lettered
- * option, "A. Paris" / "B. London", too: joined, each letter ended the line above). */
-const STANDALONE_LINE = /^\s{0,6}(?:[-*+]\s|\d{1,9}[.)]\s|[A-Z][.)]\s|>|#{1,6}\s|\||\[[ xX]\]\s)/;
+/** Lines that always stand alone rather than joining the paragraph above them. */
+const STANDALONE_LINE = /^\s{0,6}(?:[-*+]\s|\d{1,9}[.)]\s|>|#{1,6}\s|\||\[[ xX]\]\s)/;
 
 /**
  * A list item (or bare task box): it opens a block its continuation lines may join. Any

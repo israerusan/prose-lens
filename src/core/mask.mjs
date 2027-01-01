@@ -1323,11 +1323,16 @@ function maskHtml(text, out) {
 	while ((m = tag.exec(text)) !== null) {
 		blank(out, m.index, m.index + m[0].length);
 	}
-	// Character references render as one character (`&amp;` is "&", `&mdash;` a dash), never as
-	// a word: counted, "amp" and "mdash" went into the word count and the grade.
-	const reference = /&(?:[A-Za-z][A-Za-z0-9]{1,31}|#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6});/g;
+	// Character references that render as punctuation or a space (`&amp;` is "&", `&mdash;` a
+	// dash), between words, never as a word: counted, "amp" and "mdash" went into the word count
+	// and the grade. Not one inside a word (`Caf&eacute;`, `don&rsquo;t`): blanked, the word was
+	// cut in two. Letters (`&eacute;`) and unknown names (`&chips;`, shown as typed) stay.
+	const reference = /&(?:amp|nbsp|ensp|emsp|thinsp|mdash|ndash|hellip|middot|bull|lt|gt|quot|apos|copy|reg|trade|deg|sect|para|lsquo|rsquo|ldquo|rdquo|laquo|raquo|#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6});/g;
+	const letter = /[\p{L}\p{N}]/u;
 	while ((m = reference.exec(text)) !== null) {
-		blank(out, m.index, m.index + m[0].length);
+		const end = m.index + m[0].length;
+		if (letter.test(text[m.index - 1] ?? "") || letter.test(text[end] ?? "")) continue;
+		blank(out, m.index, end);
 	}
 }
 
@@ -1416,7 +1421,7 @@ function maskReferenceLinks(text, out) {
 		const label = normalizeLabel(m[3] === "" ? m[2] : m[3]);
 		if (!labels.has(label)) continue;
 		// `\![text][id]`: the `!` is escaped, so a literal one before an ordinary link.
-		const literalBang = m[1] === "!" && text[m.index - 1] === "\\";
+		const literalBang = m[1] === "!" && isEscaped(text, m.index);
 		const start = literalBang ? m.index + 1 : m.index;
 		const end = m.index + m[0].length;
 		if (m[1] === "!" && !literalBang) {
@@ -1433,7 +1438,7 @@ function maskReferenceLinks(text, out) {
 	const shortcut = /(!?)\[([^\]\n^[][^\]\n[]{0,299})\](?![[(:])/g;
 	while ((m = shortcut.exec(text)) !== null) {
 		if (!labels.has(normalizeLabel(m[2]))) continue;
-		const literalBang = m[1] === "!" && text[m.index - 1] === "\\";
+		const literalBang = m[1] === "!" && isEscaped(text, m.index);
 		const start = literalBang ? m.index + 1 : m.index;
 		const end = m.index + m[0].length;
 		if (m[1] === "!" && !literalBang) {
