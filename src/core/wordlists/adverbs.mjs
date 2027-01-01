@@ -116,4 +116,17 @@ export const ADVERB_EXCEPTIONS = new Set([
 	"worldly",
 	"wrinkly",
 	"yearly",
+	// Given names ending in -ly. A capitalised -ly word mid-sentence is already taken as a name
+	// (ruleEngine); these cover a name that opens a sentence ("Emily left."). None is an adverb.
+	"beverly",
+	"billy",
+	"carly",
+	"emily",
+	"kelly",
+	"kimberly",
+	"nelly",
+	"reilly",
+	"sally",
+	"shelly",
+	"wally",
 ]);

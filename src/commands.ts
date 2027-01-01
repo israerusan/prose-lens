@@ -3,6 +3,7 @@ import type ProseLensPlugin from "./main";
 import { requirePro } from "./ui/pro/ProGate";
 import { ignorableMarkAt, wordAtCursor } from "./core/wordAtCursor.mjs";
 import { RULE_LABELS } from "./settings";
+import type { SkipReason } from "./editor/proseLensExtension";
 
 /**
  * Every command and context-menu entry, in one place.
@@ -25,7 +26,9 @@ export function registerCommands(plugin: ProseLensPlugin): void {
 
 	plugin.addCommand({
 		id: "toggle-marks-this-note",
-		name: "Mute style marks in this note",
+		// A toggle, so the name says both ways; and "analysis", not "style marks", because a
+		// paused note has no grade, panel stats or focus mode either.
+		name: "Pause or resume analysis in this note",
 		checkCallback: (checking) => {
 			// The most recent note, not the active view: with the prose panel focused the active
 			// view is the sidebar, and the command vanished from the palette.
@@ -70,6 +73,8 @@ export function registerCommands(plugin: ProseLensPlugin): void {
 
 	plugin.registerEvent(
 		plugin.app.workspace.on("editor-menu", (menu, editor, info) => {
+			// Nothing is painted with marks off, so there is no mark to disagree with.
+			if (!plugin.settings.marksEnabled) return;
 			const cursor = editor.getCursor();
 			const word = wordAtCursor(editor.getLine(cursor.line), cursor.ch);
 			if (!word) return;
@@ -98,7 +103,10 @@ export function registerCommands(plugin: ProseLensPlugin): void {
 			const label = RULE_LABELS.find((rule) => rule.id === mark.rule)?.name.toLowerCase();
 			menu.addItem((item) =>
 				item
-					.setTitle(label ? `Stop marking "${target}" as ${withArticle(singular(label))}` : `Ignore "${target}" everywhere`)
+					// Honest about the reach: an ignore is a word, silenced under every rule in every
+					// note ("really" is both a doubled word and a hedge). The rule is named so the
+					// user knows which mark they are looking at.
+					.setTitle(label ? `Ignore "${target}" everywhere (marked as ${withArticle(singular(label))})` : `Ignore "${target}" everywhere`)
 					.setIcon("eye-off")
 					.onClick(() => {
 						void plugin.ignoreWord(target);
@@ -125,6 +133,8 @@ function withArticle(noun: string): string {
  * rather than stopping matters: a command that silently does nothing at the last mark reads
  * as broken, and there is no natural place for the user to learn they have reached the end.
  */
+let markNotice: Notice | null = null;
+
 function jumpToMark(plugin: ProseLensPlugin, checking: boolean, direction: 1 | -1): boolean {
 	// Same reason as mute: the note being revised, even while the prose panel has focus.
 	const view = plugin.activeMarkdownView();
@@ -132,6 +142,8 @@ function jumpToMark(plugin: ProseLensPlugin, checking: boolean, direction: 1 | -
 	// With style marks switched off nothing is painted, so walking the analysis would move
 	// the cursor to highlights the user cannot see and announce them in a notice.
 	if (!view || !plugin.settings.marksEnabled || marks.length === 0) return false;
+	// Reading view paints no marks, so "next mark" would announce one the user can't see.
+	if (typeof view.getMode === "function" && view.getMode() === "preview") return false;
 	if (checking) return true;
 
 	// Marks carry offsets from the last analysis, which can be a debounce window behind the
@@ -153,7 +165,9 @@ function jumpToMark(plugin: ProseLensPlugin, checking: boolean, direction: 1 | -
 		}
 	}
 	plugin.revealOffset(target.from);
-	new Notice(target.message);
+	// One notice, updated in place: walking ten marks with a hotkey stacked ten toasts.
+	if (markNotice?.noticeEl?.isConnected) markNotice.setMessage(target.message);
+	else markNotice = new Notice(target.message, 2500);
 	return true;
 }
 
@@ -162,10 +176,17 @@ export function noticeMarks(enabled: boolean): void {
 	new Notice(enabled ? "Style marks on." : "Style marks off.");
 }
 
-export function noticeFocus(enabled: boolean): void {
-	new Notice(enabled ? "Focus mode on." : "Focus mode off.");
+/** `skipped` is why the active note has no analysis: focus mode is on, but not there. */
+export function noticeFocus(enabled: boolean, skipped: SkipReason | null = null): void {
+	if (!enabled) {
+		new Notice("Focus mode off.");
+		return;
+	}
+	if (skipped?.reason === "muted") new Notice("Focus mode on. This note is paused, so it won't dim here until you resume it.");
+	else if (skipped?.reason === "too-large") new Notice("Focus mode on. This note is too long to analyse, so it won't dim here.");
+	else new Notice("Focus mode on.");
 }
 
 export function noticeMuted(muted: boolean): void {
-	new Notice(muted ? "Marks muted for this note." : "Marks on for this note.");
+	new Notice(muted ? "Prose Lens paused for this note: no marks, grade or focus mode." : "Prose Lens resumed for this note.");
 }

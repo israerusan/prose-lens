@@ -193,5 +193,7 @@ assert.equal(
 	const { openMenu } = setup(text, text.indexOf("slowly") + 2);
 	const items = openMenu();
 	assert.equal(items.length, 1);
-	assert.match(items[0].title, /as an adverb$/);
+	assert.match(items[0].title, /as an adverb\)$/);
+	// 1.1.5: an ignore silences the word under every rule, and the label says so.
+	assert.match(items[0].title, /^Ignore "slowly" everywhere/);
 }

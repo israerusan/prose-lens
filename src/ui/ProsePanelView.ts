@@ -101,29 +101,43 @@ export class ProsePanelView extends ItemView {
 		// render() — and render() runs on every analysis. Component.registerDomEvent only
 		// releases its registrations on view unload, so every keystroke added hundreds more
 		// that were never freed. Delegation means the listener count is exactly one, forever.
+		// Enter or Space on a focused row does what a click does, so the rows work from the
+		// keyboard and for screen readers (they are announced as buttons).
+		this.registerDomEvent(this.contentEl, "keydown", (event) => {
+			if (event.key !== "Enter" && event.key !== " ") return;
+			const target = event.targetNode;
+			if (!target?.instanceOf(HTMLElement) || target.getAttr("role") !== "button") return;
+			event.preventDefault();
+			this.activate(target);
+		});
 		this.registerDomEvent(this.contentEl, "click", (event) => {
 			// Obsidian's cross-window instanceOf, not `instanceof`: a panel dragged into a popout
 			// window lives in that window's DOM realm, where every element fails an instanceof
 			// check against the main window's HTMLElement and every click was dropped.
 			const target = event.targetNode;
 			if (!target?.instanceOf(HTMLElement)) return;
-			const ruleRow = target.closest<HTMLElement>("[data-pl-rule]");
-			if (ruleRow?.dataset.plRule) {
-				this.jumpToRule(ruleRow.dataset.plRule);
-				return;
-			}
-			const echoRow = target.closest<HTMLElement>("[data-pl-echo]");
-			if (echoRow?.dataset.plEcho) {
-				this.jumpToEcho(echoRow.dataset.plEcho);
-				return;
-			}
-			const row = target.closest<HTMLElement>("[data-pl-target]");
-			if (!row) return;
-			const index = Number(row.dataset.plTarget);
-			const offset = this.targets[index];
-			if (typeof offset === "number") this.plugin.revealOffset(offset);
+			this.activate(target);
 		});
 		this.render();
+	}
+
+	/** What a click (or Enter/Space) on a panel element does. */
+	private activate(target: HTMLElement): void {
+		const ruleRow = target.closest<HTMLElement>("[data-pl-rule]");
+		if (ruleRow?.dataset.plRule) {
+			this.jumpToRule(ruleRow.dataset.plRule);
+			return;
+		}
+		const echoRow = target.closest<HTMLElement>("[data-pl-echo]");
+		if (echoRow?.dataset.plEcho) {
+			this.jumpToEcho(echoRow.dataset.plEcho);
+			return;
+		}
+		const row = target.closest<HTMLElement>("[data-pl-target]");
+		if (!row) return;
+		const index = Number(row.dataset.plTarget);
+		const offset = this.targets[index];
+		if (typeof offset === "number") this.plugin.revealOffset(offset);
 	}
 
 	async onClose(): Promise<void> {
@@ -271,7 +285,7 @@ export class ProsePanelView extends ItemView {
 			if (count > 0) {
 				row.dataset.plRule = rule.id;
 				row.setAttr("aria-label", `${count} ${rule.name.toLowerCase()} — go to the next one`);
-				row.setAttr("title", "Go to the next one");
+				makeActivatable(row);
 			}
 		}
 
@@ -404,7 +418,7 @@ export class ProsePanelView extends ItemView {
 			const label =
 				step === 1 ? `${length} words` : `Sentences ${first + 1}–${last}: longest ${length} words`;
 			bar.setAttr("aria-label", label);
-			bar.setAttr("title", label);
+			makeActivatable(bar);
 			bar.dataset.plTarget = this.target(analysis.sentences[index].from);
 		}
 
@@ -448,6 +462,7 @@ export class ProsePanelView extends ItemView {
 			row.createSpan({ cls: "pl-echo-count", text: `${echo.count}×` });
 			row.dataset.plEcho = echo.term;
 			row.setAttr("aria-label", `${echo.count} times — go to the next one`);
+			makeActivatable(row);
 		}
 	}
 
@@ -505,4 +520,10 @@ export class ProsePanelView extends ItemView {
 			url: PURCHASE_URL,
 		});
 	}
+}
+
+/** A panel row that acts on click: reachable by Tab and announced as a button. */
+function makeActivatable(el: HTMLElement): void {
+	el.setAttr("role", "button");
+	el.setAttr("tabindex", "0");
 }

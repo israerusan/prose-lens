@@ -46,10 +46,13 @@
 	background-color: color-mix(in srgb, var(--color-orange) 12%, transparent);
 }
 
+/* Seven rules, five underline styles: two rules add an overline so no two share a shape
+ * (weasel and cliche are both dashed, deslop and doubled both wavy). */
 .pl-cliche {
 	text-decoration-color: var(--color-pink);
+	text-decoration-line: underline overline;
 	text-decoration-style: dashed;
-	text-decoration-thickness: 3px;
+	text-decoration-thickness: 2px;
 	background-color: color-mix(in srgb, var(--color-pink) 12%, transparent);
 }
 
@@ -62,6 +65,7 @@
 
 .pl-doubled {
 	text-decoration-color: var(--text-error);
+	text-decoration-line: underline overline;
 	text-decoration-style: wavy;
 	background-color: color-mix(in srgb, var(--text-error) 14%, transparent);
 }
@@ -235,14 +239,29 @@
 
 /* Rhythm map: one bar per sentence, width proportional to length. A flat band of equal
  * bars is the thing the user is meant to notice. */
+/* Capped: a long essay's map was thousands of pixels tall and pushed the sections below it
+ * (the Pro echoes and revision delta) far off-screen. It scrolls instead. */
 .pl-rhythm {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
+	max-height: 320px;
+	overflow-y: auto;
+}
+
+/* Panel rows that act on click are buttons for the keyboard too (see makeActivatable). */
+.pl-panel [role="button"]:focus-visible,
+.pl-rhythm [role="button"]:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
 }
 
 .pl-bar {
 	height: 6px;
+	/* A 6px bar is too small a tap target; the transparent border grows the hit area only. */
+	border-block: 3px solid transparent;
+	background-clip: padding-box;
+	box-sizing: content-box;
 	border-radius: 3px;
 	cursor: var(--cursor-link);
 	min-width: 4px;
@@ -381,6 +400,11 @@
 	background-color: color-mix(in srgb, var(--interactive-accent) 10%, var(--background-secondary));
 }
 
+.pl-license-status.is-invalid {
+	color: var(--text-error);
+	background-color: color-mix(in srgb, var(--text-error) 8%, var(--background-secondary));
+}
+
 .pl-license-status p {
 	margin: 0 0 6px;
 }
@@ -433,6 +457,17 @@
 
 	.pl-heat {
 		background-color: transparent;
+	}
+
+	/* A long sentence is a tint and an inset shadow, and this mode drops both; without an
+	 * outline the legend listed long sentences and "next mark" walked to invisible ones. */
+	.pl-long {
+		outline: 1px dashed Highlight;
+		outline-offset: 1px;
+	}
+
+	.pl-verylong {
+		outline: 2px solid Highlight;
 	}
 
 	.pl-dim {

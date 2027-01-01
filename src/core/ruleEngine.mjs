@@ -136,7 +136,12 @@ export function analyze(text, options = {}) {
 				matched = true;
 				break;
 			}
-			if (!matched && markAdverbs && lower.length >= 4 && lower.endsWith("ly") && !ADVERB_EXCEPTIONS.has(lower)) {
+			// A capitalised -ly word inside a sentence is a name (Emily, Kelly, Beverly), not an
+			// adverb; a fiction writer saw every mention of a character underlined. The first word
+			// of a sentence is capitalised anyway, so "Finally, ..." still counts. (A name that
+			// opens a sentence is still marked: the rarer miss, and one right-click ignores.)
+			const looksLikeName = i > 0 && word.text[0] !== lower[0];
+			if (!matched && markAdverbs && !looksLikeName && lower.length >= 4 && lower.endsWith("ly") && !ADVERB_EXCEPTIONS.has(lower)) {
 				marks.push({
 					from: word.from,
 					to: word.to,
@@ -178,6 +183,10 @@ export function analyze(text, options = {}) {
 					from: span.from,
 					to: span.to,
 					rule: "passive",
+					// The phrase itself ("was written"), read from the masked text so emphasis
+					// markers don't become part of it: right-click can then ignore a false positive,
+					// and only that exact phrase is silenced.
+					word: masked.slice(span.from, span.to).toLowerCase().replace(/\s+/g, " ").trim(),
 					severity: span.modal ? "info" : "warn",
 					message: span.modal
 						? "Passive voice — fine in instructions, but naming who acts is stronger"
@@ -402,9 +411,9 @@ function resolveOverlaps(marks) {
 }
 
 /**
- * Drop marks the user has muted. Ignores are matched on the mark's `word`, so a rule with
- * no word (passive voice, long sentence) can never be silenced by accident — it has to be
- * turned off as a rule instead.
+ * Drop marks the user has muted. Ignores are matched on the mark's `word` (a passive mark's is
+ * its whole phrase), so a rule with no word (long sentence) can never be silenced by accident:
+ * it has to be turned off as a rule instead. An ignore applies to every rule that marks that word.
  */
 function applyIgnores(marks, ignoredWords) {
 	if (!Array.isArray(ignoredWords) || ignoredWords.length === 0) return marks;

@@ -97,16 +97,31 @@ export class ProseLensSettingTab extends PluginSettingTab {
 						// and every epoch bump re-analyses every open note.
 						void this.plugin.refreshLicense(true, true).then((flipped) => {
 							if (flipped) this.display();
+							else this.renderLicenseStatus(status);
 						});
 					})
 			);
 
 		const status = this.containerEl.createDiv({ cls: "pl-license-status" });
+		this.renderLicenseStatus(status);
+	}
+
+	/** The line under the key; redrawn in place per keystroke, so the input keeps its focus. */
+	private renderLicenseStatus(status: HTMLElement): void {
+		status.empty();
+		status.removeClass("is-pro", "is-invalid");
+		if (this.plugin.settings.isPro) status.addClass("is-pro");
+		else if (this.plugin.licenseError !== null) status.addClass("is-invalid");
 		if (this.plugin.settings.isPro) {
-			status.addClass("is-pro");
+
 			const email = this.plugin.settings.licenseEmail;
 			status.createEl("p", {
 				text: `Pro active${email ? ` (${email})` : ""}. Thank you for supporting ${PRODUCT_NAME}.`,
+			});
+		} else if (this.plugin.licenseError) {
+			// Not "Free tier active" and a buy button: whoever pasted a key has likely paid.
+			status.createEl("p", {
+				text: `That key didn't verify: ${this.plugin.licenseError} Check it was copied whole, from the ${PRODUCT_NAME} purchase email (a key for another plugin won't work here).`,
 			});
 		} else {
 			status.createEl("p", { text: `Free tier active. Upgrade to unlock ${PRO_UNLOCK_SUMMARY}.` });

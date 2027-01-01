@@ -48,6 +48,8 @@ export function proseLensExtension(host: EditorHost): Extension {
 		class {
 			private timer: number | null = null;
 			private lastText: string | null = null;
+			/** The analysis of `lastText`, reused when the text comes back to it. */
+			private lastAnalysis: Analysis | null = null;
 			private epoch: number;
 			/** The editor's OWN window — a note in a popout window has a different one. */
 			private win: Window;
@@ -114,6 +116,7 @@ export function proseLensExtension(host: EditorHost): Extension {
 					// would be skipped as a no-op, and the marks — already cleared to nothing —
 					// would never come back.
 					this.lastText = null;
+					this.lastAnalysis = null;
 					this.publish(
 						null,
 						muted
@@ -126,11 +129,18 @@ export function proseLensExtension(host: EditorHost): Extension {
 				const text = this.view.state.doc.toString();
 
 				// Identical text after a debounce (undo/redo round trip, or a change that
-				// cancelled itself out) — skip the work.
-				if (text === this.lastText) return;
+				// cancelled itself out): skip the analysis, but repaint. Deleting a marked word
+				// maps its decoration away, and undo brings the word back without it, so skipping
+				// the repaint left the word unmarked (while the panel still counted it) until the
+				// next real edit.
+				if (text === this.lastText && this.lastAnalysis) {
+					this.publish(this.lastAnalysis);
+					return;
+				}
 				this.lastText = text;
 
 				const analysis = analyze(text, analysisOptions(settings));
+				this.lastAnalysis = analysis;
 				this.publish(analysis);
 			}
 
@@ -144,11 +154,6 @@ export function proseLensExtension(host: EditorHost): Extension {
 				host.onAnalysis(this.view, analysis, skipped);
 			}
 
-			/** Force a re-run — used when settings or the Pro entitlement change. */
-			refresh(): void {
-				this.lastText = null;
-				this.schedule(0);
-			}
 		}
 	);
 

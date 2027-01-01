@@ -25,8 +25,10 @@ const METRICS = Object.freeze([
 	Object.freeze({ key: "hedge", label: "Hedges", dir: -1 }),
 	Object.freeze({ key: "adverb", label: "Adverbs", dir: -1 }),
 	Object.freeze({ key: "weasel", label: "Weasel words", dir: -1 }),
+	Object.freeze({ key: "doubled", label: "Doubled words", dir: -1 }),
 	Object.freeze({ key: "cliche", label: "Cliches", dir: -1 }),
-	Object.freeze({ key: "deslop", label: "Machine-prose marks", dir: -1 }),
+	// Same names as RULE_LABELS (src/settings.ts); test/hardening-115 pins that every rule has a row.
+	Object.freeze({ key: "deslop", label: "De-slop marks", dir: -1 }),
 	Object.freeze({ key: "longSentence", label: "Long sentences", dir: -1 }),
 ]);
 

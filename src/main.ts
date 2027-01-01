@@ -12,6 +12,8 @@ import {
 	analysisSignature,
 	editorSignature,
 	normalizeSettings,
+	isUnder,
+	remapPath,
 	renamePaths,
 	type ProseLensSettings,
 } from "./settings";
@@ -23,6 +25,7 @@ import { ProsePanelView, VIEW_TYPE_PROSE_PANEL } from "./ui/ProsePanelView";
 import { StatusBar } from "./ui/StatusBar";
 import { noticeFocus, noticeMarks, noticeMuted, registerCommands } from "./commands";
 import { Notice } from "obsidian";
+import { loadSettingsFile, SerialWriter } from "./core/settingsFile.mjs";
 import type { SkipReason } from "./editor/proseLensExtension";
 
 /**
@@ -49,11 +52,8 @@ function pathForLeaf(leaf: WorkspaceLeaf): string | null {
  * matched by prefix the same way `renamePaths` handles muted paths.
  */
 function renameKeys<T>(map: Map<string, T>, oldPath: string, newPath: string): void {
-	const prefix = `${oldPath}/`;
 	for (const [path, value] of [...map]) {
-		let next: string | null = null;
-		if (path === oldPath) next = newPath;
-		else if (path.startsWith(prefix)) next = `${newPath}/${path.slice(prefix.length)}`;
+		const next = remapPath(path, oldPath, newPath);
 		if (next === null) continue;
 		map.delete(path);
 		map.set(next, value);
@@ -101,6 +101,17 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	/** Opening state per note, for the Pro revision delta. Session-scoped, never persisted. */
 	private baselines = new Map<string, Baseline>();
 	private saveTimer: number | null = null;
+	/** Every data.json write, one at a time, each with the settings as they are at its turn. */
+	private writer = new SerialWriter((data) => this.app.vault.adapter.write(this.dataPath(), data));
+	/**
+	 * data.json exists but could not be read (or backed up): nothing is written this session,
+	 * so the only copy of the ignore list, the mutes and the license key is never overwritten.
+	 */
+	private settingsHeld = false;
+	/** Why the stored key didn't verify, for the settings tab; null when it did or is empty. */
+	licenseError: string | null = null;
+	/** One notice per session for a failed write, not one per slider step. */
+	private warnedWriteFailure = false;
 	private settingTab: ProseLensSettingTab | null = null;
 
 	async onload(): Promise<void> {
@@ -172,17 +183,16 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		// path would silently start out muted, with nothing in it to explain why.
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
-				const prefix = `${file.path}/`;
 				// The per-note caches go too. A sync that deletes and recreates a note at the
 				// same path otherwise handed the new note the old one's analysis and, worse, its
 				// delta baseline — "since you opened this note" measured against a dead file.
 				for (const cache of [this.analyses, this.skips, this.baselines]) {
 					for (const path of [...cache.keys()]) {
-						if (path === file.path || path.startsWith(prefix)) cache.delete(path);
+						if (isUnder(path, file.path)) cache.delete(path);
 					}
 				}
 				const kept = this.settings.mutedPaths.filter(
-					(path) => path !== file.path && !path.startsWith(prefix)
+					(path) => !isUnder(path, file.path)
 				);
 				if (kept.length !== this.settings.mutedPaths.length) {
 					this.settings.mutedPaths = kept;
@@ -236,7 +246,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 			// FLUSH, don't drop. Dragging a slider and then quitting inside the debounce window
 			// used to discard the write silently. onunload is synchronous, so this is
 			// fire-and-forget by necessity — but issuing the write beats dropping it.
-			void this.saveData(this.settings);
+			void this.writeSettings().catch(() => undefined);
 		}
 		this.baselines.clear();
 		this.analyses.clear();
@@ -247,8 +257,59 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 
 	async loadSettings(): Promise<void> {
 		// Every coercion lives in normalizeSettings, where a test can reach it without an app.
-		this.settings = normalizeSettings(await this.loadData());
+		this.settings = normalizeSettings(await this.readSettingsFile(true));
 		this.editorSignature = editorSignature(this.settings);
+	}
+
+	private dataPath(): string {
+		return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/data.json`;
+	}
+
+	/**
+	 * data.json, read directly (loadData hides a corrupt file as "no settings"). A file that
+	 * doesn't parse is copied aside byte for byte and defaults are used; one that can't be read
+	 * at all holds every write this session. `onLoad` says whether this is the startup read,
+	 * which is the only one allowed to change the held state.
+	 */
+	private async readSettingsFile(onLoad: boolean): Promise<unknown> {
+		const path = this.dataPath();
+		const dir = path.slice(0, path.length - "/data.json".length);
+		const outcome = await loadSettingsFile(this.app.vault.adapter, dir, Date.now());
+		if (outcome.kind === "ok") return outcome.data;
+		console.error(`[${PRODUCT_NAME}] data.json could not be read`, outcome.error);
+		if (outcome.kind === "recovered") {
+			if (onLoad) {
+				new Notice(
+					`${PRODUCT_NAME}: its settings file was damaged, so defaults are in use. A copy was kept as ${outcome.backupPath.split("/").pop() ?? "a backup"} in the plugin folder.`,
+					15000
+				);
+			}
+			return null;
+		}
+		if (onLoad) {
+			this.settingsHeld = true;
+			new Notice(
+				`${PRODUCT_NAME}: its settings file couldn't be read, so defaults are in use and no change will be saved until Obsidian restarts.`,
+				15000
+			);
+		}
+		// A later read that fails keeps what is in memory.
+		throw outcome.error;
+	}
+
+	/** Write data.json now; rejects if the write fails (saveData would have hidden it). */
+	private async writeSettings(): Promise<void> {
+		if (this.settingsHeld) return;
+		try {
+			await this.writer.write(() => JSON.stringify(this.settings, null, 2));
+		} catch (error) {
+			console.error(`[${PRODUCT_NAME}] settings could not be saved`, error);
+			if (!this.warnedWriteFailure) {
+				this.warnedWriteFailure = true;
+				new Notice(`${PRODUCT_NAME}: settings couldn't be saved (is the vault read-only or the disk full?).`, 10000);
+			}
+			throw error;
+		}
 	}
 
 	async saveSettings(): Promise<void> {
@@ -256,7 +317,13 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 			window.clearTimeout(this.saveTimer);
 			this.saveTimer = null;
 		}
-		await this.saveData(this.settings);
+		// Applied either way: the change is live for this session even if it couldn't be saved.
+		// Not rethrown: writeSettings already told the user, and callers fire and forget.
+		try {
+			await this.writeSettings();
+		} catch {
+			// reported
+		}
 		this.applySettings();
 	}
 
@@ -269,7 +336,12 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 */
 	async onExternalSettingsChange(): Promise<void> {
 		if (this.saveTimer !== null) return;
-		const loaded = normalizeSettings(await this.loadData());
+		let loaded: ReturnType<typeof normalizeSettings>;
+		try {
+			loaded = normalizeSettings(await this.readSettingsFile(false));
+		} catch {
+			return; // half-synced or unreadable: keep what is in memory
+		}
 		// Re-checked after the read: an edit made while it was in flight is newer still.
 		if (this.saveTimer !== null) return;
 		this.settings = loaded;
@@ -338,6 +410,9 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		);
 		this.settings.isPro = transition.isPro;
 		this.settings.licenseEmail = transition.email;
+		// Kept for the settings tab: a key for another product, or one cut short by an email
+		// client, used to read as plain "Free tier active" beside a buy button.
+		this.licenseError = verified && !verified.valid ? (verified.error ?? "This key could not be verified.") : null;
 		if (transition.persist) {
 			// A Pro flip is a real state change and must land now; a keystroke in the key field
 			// that changed nothing else can wait.
@@ -358,7 +433,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	async setFocusMode(enabled: boolean): Promise<void> {
 		this.settings.focusMode = enabled;
 		await this.saveSettings();
-		noticeFocus(enabled);
+		noticeFocus(enabled, this.activeSkip);
 	}
 
 	async toggleMuted(path: string): Promise<void> {
@@ -466,6 +541,12 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 		// materialise the whole note into a string on every click just to read its length.
 		const length = this.cmViewFor(active)?.state.doc.length ?? editor.getValue().length;
 		const position = editor.offsetToPos(Math.min(mapped, length));
+		// Reading view: the source editor is hidden, so moving its cursor showed nothing. Scroll
+		// the rendered note to the line instead (Obsidian's own "go to line" for a preview).
+		if (typeof active.getMode === "function" && active.getMode() === "preview") {
+			active.setEphemeralState({ line: position.line });
+			return;
+		}
 		editor.setCursor(position);
 		editor.scrollIntoView({ from: position, to: position }, true);
 		editor.focus();

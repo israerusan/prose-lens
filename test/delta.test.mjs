@@ -10,8 +10,9 @@ const LABELS = [
 	"Hedges",
 	"Adverbs",
 	"Weasel words",
+	"Doubled words",
 	"Cliches",
-	"Machine-prose marks",
+	"De-slop marks",
 	"Long sentences",
 ];
 
@@ -24,6 +25,7 @@ const KEYS = [
 	"hedge",
 	"adverb",
 	"weasel",
+	"doubled",
 	"cliche",
 	"deslop",
 	"longSentence",
@@ -88,7 +90,7 @@ function stats(overrides = {}, counts = {}) {
 	const after = snapshot(stats({ words: 96, grade: 8.9, flesch: 62.7, avgSentenceWords: 17 }, { passive: 1, hedge: 3, adverb: 4, weasel: 0, cliche: 1, deslop: 0, longSentence: 5 }));
 	const rows = diffSnapshots(before, after);
 
-	assert.equal(rows.length, 11);
+	assert.equal(rows.length, 12);
 	assert.deepEqual(rows.map((r) => r.label), LABELS, "rows come back in display order");
 	assert.deepEqual(rows.map((r) => r.key), KEYS);
 
@@ -180,7 +182,7 @@ function stats(overrides = {}, counts = {}) {
 {
 	for (const [before, after] of [[null, null], [undefined, undefined], [null, snapshot(stats())], [snapshot(stats()), undefined], [{}, {}]]) {
 		const rows = diffSnapshots(before, after);
-		assert.equal(rows.length, 11);
+		assert.equal(rows.length, 12);
 		for (const row of rows) assert.equal(typeof row.delta, "number");
 	}
 
@@ -225,8 +227,8 @@ function stats(overrides = {}, counts = {}) {
 	assert.ok(elapsed < 2000, `50k diffs took ${elapsed}ms`);
 
 	// Junk count keys are ignored outright — no stray rows leak into the panel.
-	assert.equal(Object.keys(before).length, 11);
-	assert.equal(diffSnapshots(before, after).length, 11);
+	assert.equal(Object.keys(before).length, 12);
+	assert.equal(diffSnapshots(before, after).length, 12);
 }
 
 // A 50k-character string where a number belongs must not blow up either.

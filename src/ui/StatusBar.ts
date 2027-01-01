@@ -35,8 +35,10 @@ export class StatusBar {
 		// short string to say the plugin is working and chose not to run.
 		if (skipped) {
 			this.el.setText(skipped.reason === "muted" ? "Prose muted" : "Prose paused");
-			this.el.setAttr("aria-label", describeSkip(skipped));
-			this.el.setAttr("title", `${describeSkip(skipped)} Click to open the prose panel.`);
+			// aria-label only: Obsidian draws its tooltip from it, and a native title on top
+			// showed the same text twice.
+			this.el.removeAttribute("title");
+			this.el.setAttr("aria-label", `${describeSkip(skipped)} Click to open the prose panel.`);
 			return;
 		}
 		this.el.setAttr("title", "Prose Lens — click to open the prose panel");
@@ -51,8 +53,8 @@ export class StatusBar {
 			`${words.toLocaleString()} words · Flesch–Kincaid grade ${grade.toFixed(1)} — ` +
 			`the US school grade needed to read this note; most web writing lands 6–9. ` +
 			`Reading ease ${flesch.toFixed(0)} (${easeLabel(flesch)}).`;
-		this.el.setAttr("aria-label", explained);
-		this.el.setAttr("title", `${explained} Click to open the prose panel.`);
+		this.el.removeAttribute("title");
+		this.el.setAttr("aria-label", `${explained} Click to open the prose panel.`);
 	}
 }
 

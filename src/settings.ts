@@ -249,17 +249,26 @@ export const RULE_LABELS: readonly RuleLabel[] = [
  */
 export function renamePaths(paths: readonly string[], oldPath: string, newPath: string): string[] | null {
 	let changed = false;
-	const prefix = `${oldPath}/`;
 	const next = paths.map((path) => {
-		if (path === oldPath) {
-			changed = true;
-			return newPath;
-		}
-		if (path.startsWith(prefix)) {
-			changed = true;
-			return `${newPath}/${path.slice(prefix.length)}`;
-		}
-		return path;
+		const moved = remapPath(path, oldPath, newPath);
+		if (moved === null) return path;
+		changed = true;
+		return moved;
 	});
 	return changed ? [...new Set(next)] : null;
+}
+
+/**
+ * The one rule for "is this path the file, or inside the folder, at `root`": shared by every
+ * rename and delete handler, so a fix to it (say, case folding) reaches all of them.
+ */
+export function isUnder(path: string, root: string): boolean {
+	return path === root || path.startsWith(`${root}/`);
+}
+
+/** Where `path` lands when `oldPath` (a file or a folder) becomes `newPath`; null if unaffected. */
+export function remapPath(path: string, oldPath: string, newPath: string): string | null {
+	if (path === oldPath) return newPath;
+	if (isUnder(path, oldPath)) return `${newPath}/${path.slice(oldPath.length + 1)}`;
+	return null;
 }

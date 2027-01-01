@@ -189,7 +189,7 @@ Download `main.js`, `manifest.json` and `styles.css`, then copy them into
 ## Commands
 
 - Toggle style marks
-- Mute style marks in this note
+- Pause or resume analysis in this note
 - Open the prose panel
 - Go to next style mark
 - Go to previous style mark

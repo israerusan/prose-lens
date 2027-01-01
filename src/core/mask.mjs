@@ -81,7 +81,7 @@ export function maskText(text) {
 	// blank whole paragraphs; once a range is masked, nothing in it may open or close a span.
 	// The backslashes that escape a backtick are prose, so they survive into the scan text.
 	const passes = [
-		maskInlineCode, // and %%comments%%, in one scan: whichever opens first wins
+		maskInlineCode, // and %%comments%%, <!-- comments --> and $$math$$: whichever opens first wins
 		maskMath,
 		maskHtml,
 		maskWikilinks,
@@ -390,6 +390,14 @@ function maskLineKinds(text, out) {
 
 		const context = lineContext(raw);
 		const body = raw.slice(context.start);
+		// A bare `>` is a blank line inside the quote: it ends the quoted paragraph, so what
+		// follows is not a lazy continuation (indented code after it is code).
+		if (context.depth > 0 && body.trim() === "") {
+			blank(out, from, to);
+			prevParagraph = false;
+			inTable = false;
+			continue;
+		}
 		const isListItem = /^[ \t]*(?:[-*+]|\d{1,9}[.)])\s/.test(raw);
 		if (isListItem) {
 			inList = true;
@@ -469,6 +477,18 @@ function maskLineKinds(text, out) {
 			blank(out, from, to);
 			continue;
 		}
+		// The same rule inside a blockquote, measured AFTER the quote markers (each `>` takes at
+		// most one space with it): `>     quietly(code)` is indented code in the quote. Tested on
+		// the raw line it never matched, since the line starts with `>`. A lazy continuation of a
+		// paragraph at the same quote depth is still prose.
+		if (context.depth > 0 && !(prevParagraph && paragraphDepth === context.depth)) {
+			const inner = quoteBody(raw);
+			if (leadingWidth(inner) >= 4 && inner.trim() !== "") {
+				blank(out, from, to);
+				prevParagraph = false;
+				continue;
+			}
+		}
 		// A list item, or a change of quote depth, starts a new block even with no blank line in
 		// between. Without this, `---` under "Action items / - a / - b" reached back over the
 		// bullets as one setext "paragraph" and blanked the lead-in and the whole list.
@@ -519,16 +539,22 @@ function maskLineKinds(text, out) {
  * match is linear in the document — no input can make it quadratic. A stray backtick
  * ("Press the ` key.") still cannot pair across a paragraph break.
  *
- * Obsidian comments (`%%like this%%`, inline or across lines) go through the SAME scan,
- * because whichever opens first wins: a backtick inside a comment is hidden text, and a `%%`
- * inside a code span is code. Masked in separate passes, one always ran first and got the
- * other wrong — "%%was `old%% is `new`" blanked the visible "is" and exposed the comment.
- * Comment delimiters pair in document order and may cross blank lines; an unclosed `%%` is
- * literal rather than allowed to swallow the rest of the note. Comment tokens use length
- * key -1, so they never pair with a backtick run.
+ * Obsidian comments (`%%like this%%`), HTML comments (`<!-- -->`) and display math
+ * (`$$ … $$`) go through the SAME scan, because whichever opens first wins: a backtick or a
+ * `$` inside a comment is hidden text, and a `%%` or `<!--` inside a code span is code.
+ * Masked in separate passes, one always ran first and got the other wrong — "%%was `old%% is
+ * `new`" blanked the visible "is" and exposed the comment, and a backtick inside `<!-- -->`
+ * paired with one in the prose after it. These three pair in document order and may cross
+ * blank lines (a comment or a math block is a block, not a span), with no length cap: the old
+ * regexes stopped at 5,000 characters and a longer comment or formula was analysed as prose.
+ * Unclosed, each is literal rather than allowed to swallow the rest of the note.
+ *
+ * Every token has a key, the list its closer is looked up in: a backtick run's length, -1 for
+ * `%%`, -3 for `$$`, and -2 for `<!--`, whose closer is the closer-only `-->` token (which
+ * can never open anything).
  */
 function maskInlineCode(text, out) {
-	/** @type {Array<{start: number, length: number, paragraph: number, escaped: boolean, comment?: boolean}>} */
+	/** @type {Array<{start: number, length: number, paragraph: number, key: number, opens: boolean, block?: boolean}>} */
 	const runs = [];
 	let paragraph = 0;
 	for (let i = 0; i < text.length; ) {
@@ -539,8 +565,23 @@ function maskInlineCode(text, out) {
 			continue;
 		}
 		if (char === "%" && text[i + 1] === "%") {
-			runs.push({ start: i, length: 2, paragraph, escaped: false, comment: true });
+			runs.push({ start: i, length: 2, paragraph, key: -1, opens: true, block: true });
 			i += 2;
+			continue;
+		}
+		if (char === "$" && text[i + 1] === "$") {
+			runs.push({ start: i, length: 2, paragraph, key: -3, opens: true, block: true });
+			i += 2;
+			continue;
+		}
+		if (char === "<" && text.startsWith("<!--", i)) {
+			runs.push({ start: i, length: 4, paragraph, key: -2, opens: true, block: true });
+			i += 4;
+			continue;
+		}
+		if (char === "-" && text.startsWith("-->", i)) {
+			runs.push({ start: i, length: 3, paragraph, key: -2, opens: false, block: true });
+			i += 3;
 			continue;
 		}
 		if (char !== "`") {
@@ -553,36 +594,35 @@ function maskInlineCode(text, out) {
 		// still close one: backslashes are literal inside code, so `C:\` ends at its backtick.
 		let slashes = 0;
 		while (text[i - 1 - slashes] === "\\") slashes++;
-		runs.push({ start: i, length, paragraph, escaped: slashes % 2 === 1 });
+		runs.push({ start: i, length, paragraph, key: length, opens: slashes % 2 === 0 });
 		i += length;
 	}
 	if (runs.length < 2) return;
 
-	/** @type {Map<number, number[]>} run indices, in document order, per run length */
-	const byLength = new Map();
-	const keyOf = (run) => (run.comment ? -1 : run.length);
+	/** @type {Map<number, number[]>} run indices, in document order, per key */
+	const byKey = new Map();
 	runs.forEach((run, index) => {
-		const list = byLength.get(keyOf(run));
+		const list = byKey.get(run.key);
 		if (list) list.push(index);
-		else byLength.set(keyOf(run), [index]);
+		else byKey.set(run.key, [index]);
 	});
-	/** @type {Map<number, number>} next unexamined position in each byLength list */
+	/** @type {Map<number, number>} next unexamined position in each byKey list */
 	const cursor = new Map();
 
 	let consumedUntil = -1;
 	for (let index = 0; index < runs.length; index++) {
 		const opener = runs[index];
-		if (opener.start < consumedUntil || opener.escaped) continue;
-		const key = keyOf(opener);
-		const list = byLength.get(key) ?? [];
+		if (opener.start < consumedUntil || !opener.opens) continue;
+		const key = opener.key;
+		const list = byKey.get(key) ?? [];
 		let k = cursor.get(key) ?? 0;
 		while (k < list.length && list[k] <= index) k++;
 		cursor.set(key, k);
 		if (k === list.length) continue;
 		const closer = runs[list[k]];
-		// No closer in this paragraph: the backticks are literal text. (A comment may span
-		// paragraphs.)
-		if (!opener.comment && closer.paragraph !== opener.paragraph) continue;
+		// No closer in this paragraph: the backticks are literal text. (A comment or a math
+		// block may span paragraphs.)
+		if (!opener.block && closer.paragraph !== opener.paragraph) continue;
 		blank(out, opener.start, closer.start + closer.length);
 		consumedUntil = closer.start + closer.length;
 	}
@@ -596,12 +636,7 @@ function isBlankLineBreak(text, index) {
 }
 
 function maskMath(text, out) {
-	// Block math first, so its inner `$` can't be seen as inline math.
-	const block = /\$\$[\s\S]{0,5000}?\$\$/g;
-	let m;
-	while ((m = block.exec(text)) !== null) {
-		blank(out, m.index, m.index + m[0].length);
-	}
+	// `$$ … $$` display math is paired in maskInlineCode (document order, no length cap).
 	maskInlineMath(text, out);
 }
 
@@ -647,11 +682,8 @@ function maskInlineMath(text, out) {
 }
 
 function maskHtml(text, out) {
-	const comment = /<!--[\s\S]{0,5000}?-->/g;
+	// `<!-- … -->` comments are paired in maskInlineCode (document order, no length cap).
 	let m;
-	while ((m = comment.exec(text)) !== null) {
-		blank(out, m.index, m.index + m[0].length);
-	}
 	// Quoted attribute values are consumed whole, so a `>` inside one (`title="a > b"`) does
 	// not end the tag and leak the rest of the attribute into the rule engine as prose. The
 	// three alternatives start with disjoint characters, so each position can be matched
@@ -702,6 +734,61 @@ function maskMarkdownLinks(text, out) {
 		}
 		blank(out, start, textStart);
 		blank(out, textEnd, end);
+	}
+	maskReferenceLinks(text, out);
+}
+
+/** A reference label as CommonMark matches it: case-insensitive, runs of whitespace as one. */
+function normalizeLabel(label) {
+	return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Reference-style links. A definition line (`[id]: https://… "Title"`) is not prose at all and
+ * is masked whole; left in, its label counted as words and the line as an extra sentence. In
+ * the text, `[text][id]`, `[id][]` and `[id]` keep only the visible text, as `[text](url)`
+ * does. A reference only counts when its label is defined: an undefined `[like this]` is
+ * literal text the reader sees, brackets and all. Footnotes (`[^1]`) are not references.
+ */
+function maskReferenceLinks(text, out) {
+	const labels = new Set();
+	const definition = /^[ ]{0,3}\[([^\]\n^][^\]\n]{0,299})\]:[ \t]*\S[^\n]*$/gm;
+	let m;
+	while ((m = definition.exec(text)) !== null) {
+		labels.add(normalizeLabel(m[1]));
+		blank(out, m.index, m.index + m[0].length);
+	}
+	if (labels.size === 0) return;
+
+	// Full `[text][id]` and collapsed `[id][]`.
+	const full = /(!?)\[([^\]\n]{1,300})\]\[([^\]\n]{0,300})\]/g;
+	while ((m = full.exec(text)) !== null) {
+		const label = normalizeLabel(m[3] === "" ? m[2] : m[3]);
+		if (!labels.has(label)) continue;
+		const start = m.index;
+		const end = start + m[0].length;
+		if (m[1] === "!") {
+			blank(out, start, end); // an image's alt text is not prose the reader reads
+			continue;
+		}
+		const textStart = start + 1;
+		blank(out, start, textStart);
+		blank(out, textStart + m[2].length, end);
+	}
+
+	// Shortcut `[id]`: not followed by `[`, `(` or `:` (the forms above, inline links and
+	// definitions), and not a footnote.
+	const shortcut = /(!?)\[([^\]\n^[][^\]\n[]{0,299})\](?![[(:])/g;
+	while ((m = shortcut.exec(text)) !== null) {
+		if (!labels.has(normalizeLabel(m[2]))) continue;
+		const start = m.index;
+		const end = start + m[0].length;
+		if (m[1] === "!") {
+			blank(out, start, end);
+			continue;
+		}
+		blank(out, start, start + 1);
+		blank(out, end - 1, end);
 	}
 }
 
