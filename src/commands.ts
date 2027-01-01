@@ -171,9 +171,11 @@ function jumpToMark(plugin: ProseLensPlugin, checking: boolean, direction: 1 | -
 		}
 	}
 	plugin.revealOffset(target.from);
-	// One notice, updated in place: walking ten marks with a hotkey stacked ten toasts.
-	if (markNotice?.noticeEl?.isConnected) markNotice.setMessage(target.message);
-	else markNotice = new Notice(target.message, 2500);
+	// One notice at a time: walking ten marks with a hotkey stacked ten toasts. Replaced, not
+	// updated in place: setMessage keeps the first toast's timer, so a walk at one press a second
+	// showed the third mark for a tenth of a second.
+	markNotice?.hide();
+	markNotice = new Notice(target.message, 2500);
 	return true;
 }
 

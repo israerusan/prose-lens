@@ -452,4 +452,22 @@ function mask(text) {
 	assert.ok(performance.now() - t0 < 3000, "nested destinations stay linear");
 }
 
+// Round 16: a `]` in math inside link text, or in an image's destination or title inside it.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	for (const src of [
+		"[range $x \\in (0, 1]$ details](foo?$select=one) after $x$ quickly.",
+		"[![chart](image].png) read this](foo?$select=one) after $x$ quickly.",
+		'[![chart](image.png "a ] b") read this](foo?$select=one) after $x$ quickly.',
+	]) {
+		const w = words(maskText(src));
+		assert.ok(w.includes("after") && w.includes("quickly.") && !w.some((x) => x.includes("select")), src + " -> " + JSON.stringify(w));
+	}
+	// Prices in link text are no math: the closer must not follow a space.
+	assert.ok(words(maskText("[$5 or $10 plan](p.md) ok.")).includes("plan"));
+	const t0 = performance.now();
+	for (const s of ["[$a".repeat(100000), "[$a]$".repeat(60000), "[a](x(".repeat(50000), "[[a](".repeat(60000)]) maskText(s);
+	assert.ok(performance.now() - t0 < 4000, "math and tails in the bracket scan stay linear");
+}
+
 console.log("mask-hardening: ok");

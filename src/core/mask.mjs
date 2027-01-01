@@ -1136,6 +1136,26 @@ function linkScan(text) {
 		if (text[i] === "\n" && isBlankLineBreak(text, i)) n++;
 	}
 	const spans = spanCloser(text);
+	// The next `$` at or after `from` that can close inline math, or -1; remembered, as every
+	// opener before it has the same answer (a run of `$a` costs one search).
+	let mathMemo = { from: Infinity, at: -1 };
+	const mathCloser = (from) => {
+		if (from >= mathMemo.from && (mathMemo.at === -1 || from <= mathMemo.at)) return mathMemo.at;
+		let at = -1;
+		for (let j = text.indexOf("$", from); j !== -1; j = text.indexOf("$", j + 1)) {
+			if (isEscaped(text, j)) continue;
+			if (text[j + 1] === "$") {
+				j++;
+				continue;
+			}
+			if (!/\s/.test(text[j - 1])) {
+				at = j;
+				break;
+			}
+		}
+		mathMemo = { from, at };
+		return at;
+	};
 	const open = [];
 	for (let i = 0; i < text.length; i++) {
 		const c = text[i];
@@ -1158,8 +1178,28 @@ function linkScan(text) {
 			if (c === "`") while (text[i + 1] === "`") i++; // a literal run, whole
 			continue;
 		}
+		// Inline math inside link text is text too: `[range $x \in (0, 1]$ details](…)`. Only
+		// there (a `$` outside a label is the math pass's business), by the math pass's rules: an
+		// opener not before a space or digit, a closer not after a space, in the same paragraph.
+		if (c === "$" && open.length > 0 && text[i + 1] !== "$" && !/[\s\d]/.test(text[i + 1] ?? " ")) {
+			const end = mathCloser(i + 1);
+			if (end !== -1 && para[end] === para[i]) {
+				i = end;
+				continue;
+			}
+		}
 		if (c === "[") open.push(i);
-		else if (c === "]" && open.length > 0) close[open.pop()] = i;
+		else if (c === "]" && open.length > 0) {
+			close[open.pop()] = i;
+			// A link's destination and title are never link text (walkLinks skips them too): a
+			// `]` in an image's URL (`[![c](image].png) read](…)`) closed the outer label there.
+			// Past a failed destination too, as the walk goes, which also keeps this linear.
+			if (text[i + 1] === "(") {
+				const { destEnd, end } = readLink(text, i + 2);
+				const past = end !== -1 ? end : destEnd;
+				if (past > i + 2) i = past - 1;
+			}
+		}
 	}
 	return close;
 }

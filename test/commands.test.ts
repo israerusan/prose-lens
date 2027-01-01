@@ -1,7 +1,7 @@
 // Commands and the right-click "stop marking" entry, driven through registerCommands with a
 // fake workspace — the real handlers run, only Obsidian is stubbed.
 import assert from "node:assert";
-import { MarkdownView, notices } from "obsidian";
+import { MarkdownView, hiddenNotices, notices } from "obsidian";
 import { registerCommands } from "../src/commands";
 import { analyze } from "../src/core/ruleEngine.mjs";
 import { ignorableMarkAt } from "../src/core/wordAtCursor.mjs";
@@ -154,6 +154,17 @@ assert.equal(
 	assert.equal(off.command("previous-mark")(false), false);
 	assert.equal(off.revealed.length, 0);
 	assert.equal(notices.length, before);
+}
+
+// --- each jump gets a fresh toast, the last one hidden (setMessage kept the first timer) ---
+{
+	const walk = setup("This is clearly fine. That was obviously done.", 0);
+	const shown = notices.length;
+	const hidden = hiddenNotices.length;
+	walk.command("next-mark")(false);
+	walk.command("next-mark")(false);
+	assert.equal(notices.length, shown + 2, "one new notice per jump");
+	assert.ok(hiddenNotices.length >= hidden + 1, "the previous one is hidden, so toasts never stack");
 }
 
 // --- next/previous compare in CURRENT coordinates, not the stale analysis -----------------------

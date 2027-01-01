@@ -402,9 +402,17 @@ export class MarkdownView extends ItemView {}
 /** Notices raised during a test, so a test can assert what the user was told. */
 export const notices: string[] = [];
 
+/** How many notices were hidden by code (Notice.hide), e.g. one replaced by the next. */
+export const hiddenNotices: string[] = [];
+
 export class Notice {
+	private readonly message: string;
 	constructor(message: string) {
+		this.message = message;
 		notices.push(message);
+	}
+	hide(): void {
+		hiddenNotices.push(this.message);
 	}
 }
 

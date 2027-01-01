@@ -87,6 +87,8 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
 - **The revision delta** has a doubled-words row, and uses the same rule names
   as settings.
 - No first-run welcome after a settings recovery.
+- **Walking marks with a hotkey** shows each mark's notice for its full time;
+  a third press a second apart used to flash its notice for a moment.
 
 ## [1.1.4] - 2026-11-28
 
