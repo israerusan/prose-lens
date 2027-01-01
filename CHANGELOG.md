@@ -39,9 +39,10 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   stray `$$` in prose can pair with backticks or an `echo $$` in a later code
   block (both hid the rest of the note); a `$` inside a link or URL
   (`?$select=`, `$filter`) is part of the URL, not the start of math, and a
-  URL with parentheses (`…/wiki/Mercury_(planet)`) is one URL; an escaped `\$` is a dollar sign, not
-  math; long comments and `$$`
-  blocks are no longer cut at 5,000 characters; indented code inside a
+  URL with parentheses (`…/wiki/Mercury_(planet)`) is one URL; a code fence
+  in a list item after a task checkbox is code; an escaped `\$` is a dollar
+  sign, not math; long comments and `$$` blocks are no longer cut at 5,000
+  characters; indented code inside a
   blockquote is code; reference links keep only their visible text (including
   a definition whose link is on the next line), and a line like
   `[Update]: the server was moved` is prose, not a link definition.
@@ -52,7 +53,8 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   the first analysis (which waits for a pause in typing) were folded into the
   starting point, so the revision delta showed no change for them. A note
   opened over the size limit and cut down since has no delta, rather than
-  analysing the oversized opening text.
+  analysing the oversized opening text. Renaming the note keeps its starting
+  point.
 - **Passive marks can be ignored.** The right-click item now reads `Ignore
   "was written" everywhere (marked as a passive phrase)`, says it applies
   everywhere, and isn't offered while marks are off.
