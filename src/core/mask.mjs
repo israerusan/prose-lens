@@ -1131,8 +1131,12 @@ function linkScan(text) {
 	const close = new Int32Array(text.length).fill(-1);
 	// Paragraph number of every offset: a code span or comment closes only in its own paragraph.
 	const para = new Int32Array(text.length);
-	for (let i = 0, n = 0; i < text.length; i++) {
+	// And line number, for inline math (one line only).
+	const line = new Int32Array(text.length);
+	for (let i = 0, n = 0, l = 0; i < text.length; i++) {
 		para[i] = n;
+		line[i] = l;
+		if (text[i] === "\n") l++;
 		if (text[i] === "\n" && isBlankLineBreak(text, i)) n++;
 	}
 	const spans = spanCloser(text);
@@ -1179,11 +1183,12 @@ function linkScan(text) {
 			continue;
 		}
 		// Inline math inside link text is text too: `[range $x \in (0, 1]$ details](…)`. Only
-		// there (a `$` outside a label is the math pass's business), by the math pass's rules: an
-		// opener not before a space or digit, a closer not after a space, in the same paragraph.
+		// there (a `$` outside a label is the math pass's business), by the math pass's rules
+		// (maskInlineCode): an opener not before a space or digit, the first closer after it (not
+		// after a space), on the same line and within 500 characters.
 		if (c === "$" && open.length > 0 && text[i + 1] !== "$" && !/[\s\d]/.test(text[i + 1] ?? " ")) {
 			const end = mathCloser(i + 1);
-			if (end !== -1 && para[end] === para[i]) {
+			if (end !== -1 && end - i <= 500 && line[end] === line[i]) {
 				i = end;
 				continue;
 			}

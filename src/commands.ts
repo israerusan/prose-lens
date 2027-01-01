@@ -131,7 +131,7 @@ export function registerCommands(plugin: ProseLensPlugin): void {
 	);
 }
 
-/** One notice for next/previous mark, updated in place rather than stacked. */
+/** The next/previous-mark notice on screen: one at a time, replaced per jump (see jumpToMark). */
 let markNotice: Notice | null = null;
 
 /**

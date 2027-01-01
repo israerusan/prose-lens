@@ -470,4 +470,18 @@ function mask(text) {
 	assert.ok(performance.now() - t0 < 4000, "math and tails in the bracket scan stay linear");
 }
 
+// Round 17: math inside link text follows the math pass's one-line, 500-character rule.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const across = words(maskText("[cost $x](destinationquickly)\nnext$ and slowly."));
+	assert.ok(!across.some((w) => w.includes("destinationquickly")), JSON.stringify(across));
+	const wrapped = words(maskText("[x $y\nz](foo?$select=one) after $x$ quickly."));
+	assert.ok(wrapped.includes("after") && !wrapped.some((w) => w.includes("select")), JSON.stringify(wrapped));
+	const home = words(maskText("[the $HOME\nvariable](docs/really-basic-setup.md) explained. It costs 5$ now."));
+	assert.ok(!home.some((w) => w.includes("really")), JSON.stringify(home));
+	const t0 = performance.now();
+	maskText("[$a$".repeat(75000));
+	assert.ok(performance.now() - t0 < 2000, "math in labels on one long line stays linear");
+}
+
 console.log("mask-hardening: ok");
