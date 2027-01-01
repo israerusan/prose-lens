@@ -216,3 +216,20 @@ console.log("mask-hardening: ok");
 	// A blank line ends the paragraph: an unmatched backtick does not reach past it.
 	assert.deepEqual(words(maskText("A `tick\n\nB $$ x $$ c")), ["A", "`tick", "B", "c"]);
 }
+
+// Round 5 (Claude): block-pass closer searches stop at a line that opens a fence.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const tickThenFence = "Wrap code in ``` like this:\n```js\nlet x = 1;\n```\nThe rest was quickly said.\n\nAnother paragraph was written by me.";
+	const m1 = words(maskText(tickThenFence));
+	assert.ok(!m1.includes("let") && !m1.includes("js"), "the fence is code: " + JSON.stringify(m1));
+	assert.ok(m1.includes("quickly") && m1.includes("Another"), "the prose after it survives: " + JSON.stringify(m1));
+	const loneTick = "Type ` to start:\n```js\nlet a = `b`;\n```\nThen it was quickly done.";
+	const m2 = words(maskText(loneTick));
+	assert.ok(!m2.includes("let") && m2.includes("quickly"), JSON.stringify(m2));
+	const dollarsThenBash = "Dinner was $$ but worth it.\n\n```bash\necho $$\n```\n\nThe next paragraph was quickly written.";
+	const m3 = words(maskText(dollarsThenBash));
+	assert.ok(m3.includes("Dinner") && m3.includes("worth") && m3.includes("quickly") && !m3.includes("echo"), JSON.stringify(m3));
+	// A display block opening its own line may still hold a backtick line (round 4).
+	assert.deepEqual(words(maskText("$$\n```\n$$\nThen slowly prose.")), ["Then", "slowly", "prose."]);
+}

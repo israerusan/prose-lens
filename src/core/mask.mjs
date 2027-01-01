@@ -279,6 +279,10 @@ class CommentScanner {
 		this.dollarMemo = null;
 		/** The last paragraph end found: {from, end}, reused for later positions inside it. */
 		this.paraMemo = null;
+		/** The last blank-line paragraph end found: {from, end}. */
+		this.blankMemo = null;
+		/** Line starts that open a fence, ascending; found once, on first need. */
+		this.fenceLines = null;
 	}
 
 	/** Scan [from, to); returns the offset just past the last comment closed (beyond `to` when one spanned lines). */
@@ -324,6 +328,14 @@ class CommentScanner {
 					const at = this.displayCloser(i + 2);
 					if (at === -1) {
 						this.dead.$$ = true;
+						i += 2;
+						continue;
+					}
+					// A `$$` inside prose ("Dinner was $$") does not pair across a fence: the one
+					// it found may be code (`echo $$`), and blanking to it swallowed the fence's
+					// opener, so its closer opened a fence that hid the rest of the note. A `$$`
+					// that starts its line opens a display block, which may hold a backtick line.
+					if (at > this.nextFenceLine(i) && !startsLine(text, i)) {
 						i += 2;
 						continue;
 					}
@@ -374,15 +386,46 @@ class CommentScanner {
 		return reach;
 	}
 
-	/** Where the paragraph holding `from` ends: its next blank line, or the end of the text. */
+	/**
+	 * Where the paragraph holding `from` ends: its next blank line, or a line opening a fence
+	 * (a fence interrupts a paragraph, so a code span cannot pair with the fence's backticks),
+	 * or the end of the text.
+	 */
 	paragraphEnd(from) {
 		const text = this.text;
 		if (this.paraMemo && from >= this.paraMemo.from && from < this.paraMemo.end) return this.paraMemo.end;
-		let at = text.indexOf("\n", from);
-		while (at !== -1 && !isBlankLineBreak(text, at)) at = text.indexOf("\n", at + 1);
-		const end = at === -1 ? text.length : at;
+		// The blank-line end is memoised on its own: a note with fences but no blank lines has
+		// many fence-bounded stretches inside one blank-bounded one, and re-finding it for each
+		// was quadratic (7 s on 300k characters).
+		if (!this.blankMemo || from < this.blankMemo.from || from >= this.blankMemo.end) {
+			let at = text.indexOf("\n", from);
+			while (at !== -1 && !isBlankLineBreak(text, at)) at = text.indexOf("\n", at + 1);
+			this.blankMemo = { from, end: at === -1 ? text.length : at };
+		}
+		const end = Math.min(this.blankMemo.end, this.nextFenceLine(from));
 		this.paraMemo = { from, end };
 		return end;
+	}
+
+	/** The start of the first line after `from`'s line that opens a fence, or the text's length. */
+	nextFenceLine(from) {
+		if (this.fenceLines === null) {
+			this.fenceLines = [];
+			const opener = /^[ \t]{0,3}(?:>[ \t]?)*(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)*[ \t]*(?:`{3,}|~{3,})/gm;
+			for (let m = opener.exec(this.text); m !== null; m = opener.exec(this.text)) {
+				this.fenceLines.push(m.index);
+				opener.lastIndex = m.index + m[0].length;
+			}
+		}
+		const lines = this.fenceLines;
+		let lo = 0;
+		let hi = lines.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >> 1;
+			if (lines[mid] <= from) lo = mid + 1;
+			else hi = mid;
+		}
+		return lo < lines.length ? lines[lo] : this.text.length;
 	}
 
 	/** The next unescaped `$$` at or after `from`, or -1. */
@@ -892,6 +935,16 @@ function isEscaped(text, index) {
 }
 
 /** True when the newline at `index` is followed by a line that is blank. */
+/** Whether only indentation or blockquote markers precede `index` on its line. */
+function startsLine(text, index) {
+	for (let k = index - 1; k >= 0; k--) {
+		const c = text[k];
+		if (c === "\n") return true;
+		if (c !== " " && c !== "\t" && c !== ">") return false;
+	}
+	return true;
+}
+
 function isBlankLineBreak(text, index) {
 	let k = index + 1;
 	while (k < text.length && (text[k] === " " || text[k] === "\t" || text[k] === "\r")) k++;

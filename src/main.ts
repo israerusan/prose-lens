@@ -541,8 +541,9 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 			else this.analyses.delete(path);
 			if (skipped) this.skips.set(path, skipped);
 			else this.skips.delete(path);
-			// The first analysis after the note is opened becomes the delta baseline. The entry
-			// is dropped when the note closes, so "since you opened this note" is literally true.
+			// The delta baseline comes from reading the file at open (captureOpeningText); this is
+			// the fallback when that read failed or was discarded, or the note was already open when
+			// the plugin loaded. Dropped when the note closes: "since you opened this note".
 			if (analysis && !this.baselines.has(path) && !this.openingReads.has(path)) {
 				// The analysis was published synchronously from this exact document state, so the
 				// text read here is the text it describes.
@@ -598,7 +599,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 			(text) => {
 				if (!mine()) return; // the note was deleted, renamed or closed meanwhile
 				this.openingReads.delete(path);
-				// Replaces a baseline a first analysis may have set from an already-edited editor.
+				// The read owns the opening baseline: analyses skip it while this is pending.
 				this.baselines.set(path, { text, signature: "", snapshot: snapshot(null) });
 				// A read slower than the first analysis: that render said "No baseline yet".
 				this.refreshPanels();
