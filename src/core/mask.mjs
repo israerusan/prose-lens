@@ -1323,15 +1323,23 @@ function maskHtml(text, out) {
 	while ((m = tag.exec(text)) !== null) {
 		blank(out, m.index, m.index + m[0].length);
 	}
-	// Character references that render as punctuation or a space (`&amp;` is "&", `&mdash;` a
-	// dash), between words, never as a word: counted, "amp" and "mdash" went into the word count
-	// and the grade. Not one inside a word (`Caf&eacute;`, `don&rsquo;t`): blanked, the word was
-	// cut in two. Letters (`&eacute;`) and unknown names (`&chips;`, shown as typed) stay.
-	const reference = /&(?:amp|nbsp|ensp|emsp|thinsp|mdash|ndash|hellip|middot|bull|lt|gt|quot|apos|copy|reg|trade|deg|sect|para|lsquo|rsquo|ldquo|rdquo|laquo|raquo|#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6});/g;
+	// Character references that render as punctuation or a space are blanked, never read as a
+	// word: counted, "amp", "mdash" and "nbsp" went into the word count and the grade. Glued ones
+	// too ("paused&mdash;then", "1990&ndash;2000", "Mr.&nbsp;Smith", "&ldquo;hi&rdquo;"): a space
+	// there splits nothing. Kept as typed: an apostrophe inside a word (`don&rsquo;t`, which
+	// blanked would be two words), a numeric reference to a letter or digit (`Caf&#233;`) or to
+	// sentence punctuation (the mask can only keep or blank a character, and a blanked `&#33;`
+	// would hide a sentence end), and letters and unknown names (`&eacute;`, `&chips;`).
+	const reference = /&(?:(amp|nbsp|ensp|emsp|thinsp|mdash|ndash|hellip|middot|bull|lt|gt|quot|copy|reg|trade|deg|sect|para|ldquo|rdquo|laquo|raquo)|(apos|lsquo|rsquo)|#([0-9]{1,7})|#[xX]([0-9A-Fa-f]{1,6}));/g;
 	const letter = /[\p{L}\p{N}]/u;
 	while ((m = reference.exec(text)) !== null) {
 		const end = m.index + m[0].length;
-		if (letter.test(text[m.index - 1] ?? "") || letter.test(text[end] ?? "")) continue;
+		if (m[2] && letter.test(text[m.index - 1] ?? "") && letter.test(text[end] ?? "")) continue;
+		if (m[3] !== undefined || m[4] !== undefined) {
+			const code = m[3] !== undefined ? Number(m[3]) : parseInt(m[4], 16);
+			const char = code <= 0x10ffff ? String.fromCodePoint(code) : "";
+			if (letter.test(char) || /[.!?]/.test(char)) continue;
+		}
 		blank(out, m.index, end);
 	}
 }

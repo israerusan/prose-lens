@@ -518,6 +518,12 @@ function mask(text) {
 	assert.ok(!/logo/.test(maskText("See \\\\![the logo][logo] here.\n\n[logo]: https://x.y/logo.png")), "an escaped backslash, then a real image");
 	assert.ok(!/logo/.test(maskText("See \\\\![the logo] here.\n\n[the logo]: https://x.y/logo.png")), "shortcut image after an escaped backslash");
 	assert.equal(maskText("Caf&eacute; and don&rsquo;t"), "Caf&eacute; and don&rsquo;t", "references inside a word stay");
+	// Glued punctuation and space references are blanked too: a space there splits no word.
+	for (const glued of ["He paused&mdash;then left.", "It ran 1990&ndash;2000 and then&hellip; stopped.", "Mr.&nbsp;Smith ran 10&nbsp;km.", "She said &ldquo;hello&rdquo; to me.", "&nbsp;&nbsp;Indented text"]) {
+		assert.equal(maskText(glued), glued.replace(/&[a-z]+;/g, (r) => " ".repeat(r.length)), glued);
+	}
+	const numeric = "Caf&#233; said &#73; and hello&#33; Then &#8212; done";
+	assert.equal(maskText(numeric), numeric.replace("&#8212;", " ".repeat(7)), "numeric: letters and sentence marks stay, a dash is blanked");
 	assert.equal(maskText("fish &chips; here"), "fish &chips; here", "an unknown name is shown as typed");
 	const table = maskText("Name | Value\n--- | ---\nquickly\nnext | row");
 	assert.ok(/quickly/.test(table) && /next/.test(table), "a pipe-less line ends the table, as Obsidian renders it");

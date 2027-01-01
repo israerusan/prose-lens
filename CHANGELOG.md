@@ -25,7 +25,8 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   another device.
 - **Undo restores a mark.** Deleting a marked word and undoing it brought the
   word back without its mark.
-- **HTML character references** between words (`&amp;`, `&mdash;`, `&nbsp;`) are no longer counted as words, and an
+- **HTML character references** for punctuation and spaces (`&amp;`, `&mdash;`, `&nbsp;`,
+  `&ldquo;`) are no longer counted as words, glued to a word or not, and an
   escaped `\![text][id]` reads as the link it is, not as an image.
 - **Names aren't adverbs.** Emily, Kelly and other capitalised -ly words inside
   a sentence are no longer marked, including right after dialogue
