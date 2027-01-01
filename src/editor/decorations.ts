@@ -67,13 +67,6 @@ function opensEmbed(source: string, k: number): boolean {
 	return code === 60 && source.startsWith("<!--", k);
 }
 
-/**
- * The parts of [from, to) that are prose, for a paint that spans a whole sentence: split around
- * each inline code span, math and inline comment inside it, and nowhere else. Bold, italics,
- * links and tags are masked too, but they are part of the sentence; splitting at them gave one
- * sentence a "starts here" bar before every emphasised word. One logical sentence, one count,
- * several painted pieces. Linear in the range.
- */
 /** urlZones for the analysed text, computed once per text: proseSegments runs per sentence. */
 let zoneCache: { source: string; zones: Uint8Array } | null = null;
 function zonesFor(source: string): Uint8Array {
@@ -81,6 +74,13 @@ function zonesFor(source: string): Uint8Array {
 	return zoneCache.zones;
 }
 
+/**
+ * The parts of [from, to) that are prose, for a paint that spans a whole sentence: split around
+ * each inline code span, math and inline comment inside it, and nowhere else. Bold, italics,
+ * links and tags are masked too, but they are part of the sentence; splitting at them gave one
+ * sentence a "starts here" bar before every emphasised word. One logical sentence, one count,
+ * several painted pieces. Linear in the range.
+ */
 export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, from: number, to: number): Array<[number, number]> {
 	const { masked, source } = analysis;
 	const zones = zonesFor(source);
@@ -134,7 +134,6 @@ export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, fro
  * build than the analysis that produced it, and building it once per analysis rather
  * than once per scroll frame keeps scrolling completely free.
  */
-
 export function buildDecorations(analysis: Analysis, settings: ProseLensSettings): DecorationSet {
 	const ranges: Array<{ from: number; to: number; value: Decoration }> = [];
 

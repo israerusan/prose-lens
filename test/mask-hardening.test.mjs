@@ -327,4 +327,36 @@ function mask(text) {
 	assert.ok(!win.includes("$x$") && win.includes("clearly"), JSON.stringify(win));
 }
 
+// Round 10: a `](` in a comment zones nothing after it; escapes inside nested destination
+// parens; bare URLs of any length.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	assert.ok(!words(maskText("<!-- ](foo-->$quickly$ text.")).some((w) => w.includes("quickly")));
+	assert.deepEqual(words(maskText("[label](foo(bar\\)baz)quickly) text.")), ["label", "text."]);
+	const long = "See https://x.test/" + "a".repeat(3000) + "/quickly now.";
+	assert.deepEqual(words(maskText(long)), ["See", "now."]);
+}
+
+// Round 10 (Claude): one destination reader, no length cap; `_url_`; other title forms.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const blob = "![](data:image/png;base64," + "QUJD".repeat(400) + ") Then we left.";
+	assert.deepEqual(words(maskText(blob)), ["Then", "we", "left."]);
+	assert.deepEqual(words(maskText("![Photo of a slowly moving river](https://x.test/" + "a".repeat(600) + ") ok.")), ["ok."]);
+	assert.deepEqual(words(maskText("The guide is at _https://docs.test/really/basically_ for now.")).filter((w) => /really|basically/.test(w)), []);
+	assert.deepEqual(words(maskText("Go [here](https://x.com/really 'basically') now.")), ["Go", "here", "now."]);
+	assert.deepEqual(words(maskText("Go [here](https://x.com/a (basically)) now.")), ["Go", "here", "now."]);
+	assert.deepEqual(words(maskText("Go [here](<my notes/really basically.md>) now.")), ["Go", "here", "now."]);
+	assert.deepEqual(words(maskText("[a](x(y(z))w) end.")), ["a", "end."]);
+	assert.deepEqual(words(maskText("[a](b) and [c](d \"t\") e.")), ["a", "and", "c", "e."]);
+}
+
+// Round 10: a run of failed link starts stays linear.
+{
+	const t0 = performance.now();
+	maskText("[a](".repeat(75000));
+	maskText("[a](x(".repeat(50000));
+	assert.ok(performance.now() - t0 < 2000, "failed link starts must not rescan their destination");
+}
+
 console.log("mask-hardening: ok");

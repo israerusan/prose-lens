@@ -994,38 +994,84 @@ function opensFenceLine(text, start) {
 }
 
 /**
- * 1 at every offset inside a link destination (`](…)`, balanced parentheses and backslash
- * escapes honoured, up to a space or the closing paren) or a bare URL (`http://`, `https://`,
- * `www.`, to the next space, backtick or angle bracket). Only `$` consults it: every other
- * delimiter inside a URL keeps its meaning, so a comment or formula around one still closes.
+ * 1 at every offset inside a link destination (`](…)`, as destinationEnd reads it) or a bare
+ * URL (`http://`, `https://`, `www.`, as bareUrlEnd reads it). Only `$` consults it: every
+ * other delimiter inside a URL keeps its meaning, so a comment or formula around one still closes.
  */
+/**
+ * Where the link destination starting at `start` (just after `](`) ends. The one reading for
+ * urlZones and maskMarkdownLinks, so the two cannot drift: `<…>` on one line, or a run with
+ * balanced parentheses at any depth and backslash escapes that never cross a line, up to a
+ * space or an unbalanced `)`, with no length cap (a pasted data-URI image is one destination).
+ * A backtick, `<`, `>` or `%%` also ends it: ``](foo`` in a code span or `<!-- ](foo-->` in a
+ * comment is no destination, and must not zone what follows.
+ */
+function destinationEnd(text, start) {
+	if (text[start] === "<") {
+		for (let j = start + 1; j < text.length; j++) {
+			const d = text[j];
+			if (d === "\n" || d === "<") return start;
+			if (d === "\\" && text[j + 1] !== "\n") j++;
+			else if (d === ">") return j + 1;
+		}
+		return start;
+	}
+	let depth = 0;
+	let j = start;
+	for (; j < text.length; j++) {
+		const d = text[j];
+		if (d === "\\" && text[j + 1] !== "\n") {
+			j++;
+			continue;
+		}
+		if (d === "\n" || d === "\r" || d === " " || d === "\t" || d === "`" || d === "<" || d === ">") break;
+		if (d === "%" && text[j + 1] === "%") break;
+		if (d === "(") depth++;
+		else if (d === ")") {
+			if (depth === 0) break;
+			depth--;
+		}
+	}
+	return Math.min(j, text.length);
+}
+
+/**
+ * Where an optional link title and the closing `)` end, from `at` (just after the
+ * destination), or -1 when there is no `)` there: spaces, then `"…"`, `'…'` or `(…)` on one
+ * line, then spaces and `)`.
+ */
+function linkTailEnd(text, at) {
+	let j = at;
+	while (text[j] === " " || text[j] === "\t") j++;
+	const open = text[j];
+	if (j > at && (open === '"' || open === "'" || open === "(")) {
+		const close = open === "(" ? ")" : open;
+		let k = j + 1;
+		for (; k < text.length && k - j <= 300; k++) {
+			const d = text[k];
+			if (d === "\n") return -1;
+			if (d === "\\") k++;
+			else if (d === close) break;
+		}
+		if (text[k] !== close) return -1;
+		j = k + 1;
+		while (text[j] === " " || text[j] === "\t") j++;
+	}
+	return text[j] === ")" ? j + 1 : -1;
+}
+
 export function urlZones(text) {
 	const zones = new Uint8Array(text.length);
 	for (let i = 0; i < text.length; i++) {
 		const c = text[i];
 		if (c === "]" && text[i + 1] === "(") {
-			let depth = 0;
-			let j = i + 2;
-			for (; j < text.length; j++) {
-				const d = text[j];
-				// An escape never carries the destination over a line break.
-				if (d === "\\" && text[j + 1] !== "\n") {
-					j++;
-					continue;
-				}
-				// A backtick ends the candidate: ``](foo`` in a code span is no link destination.
-				if (d === "\n" || d === " " || d === "\t" || d === "`") break;
-				if (d === "(") depth++;
-				else if (d === ")") {
-					if (depth === 0) break;
-					depth--;
-				}
-			}
-			zones.fill(1, i + 2, Math.min(j, text.length));
-			i = j - 1;
+			const j = destinationEnd(text, i + 2);
+			zones.fill(1, i + 2, j);
+			if (j > i + 2) i = j - 1;
 			continue;
 		}
-		if ((c === "h" || c === "H" || c === "w" || c === "W") && (i === 0 || !/[\w$]/.test(text[i - 1]))) {
+		// After `_` too: `_https://…_` is an emphasised URL.
+		if ((c === "h" || c === "H" || c === "w" || c === "W") && (i === 0 || !/[A-Za-z0-9$]/.test(text[i - 1]))) {
 			const head = text.slice(i, i + 8).toLowerCase();
 			if (head.startsWith("http://") || head.startsWith("https://") || head.startsWith("www.")) {
 				const j = bareUrlEnd(text, i);
@@ -1093,13 +1139,22 @@ function maskWikilinks(text, out) {
 
 /** [text](url) and ![alt](url): keep `text`, mask the brackets and the whole (url). */
 function maskMarkdownLinks(text, out) {
-	// The destination may hold one level of balanced parentheses and backslash escapes, as
-	// CommonMark allows (`(foo(bar)baz)`): stopped at the first `)`, its tail read as prose.
-	const re = /(!?)\[([^\]\n]{0,300})\]\(((?:[^()\s\\]|\\[^\n]|\([^()\s]{0,200}\)){0,500})(\s+"[^"\n]{0,200}")?\)/g;
+	// The label by regex, the rest by destinationEnd and linkTailEnd: a length-capped regex for
+	// the destination let a long one (a pasted data-URI image) through as one 200-syllable word.
+	const re = /(!?)\[([^\]\n]{0,300})\]\(/g;
 	let m;
 	while ((m = re.exec(text)) !== null) {
 		const start = m.index;
-		const end = start + m[0].length;
+		const destEnd = destinationEnd(text, start + m[0].length);
+		const end = linkTailEnd(text, destEnd);
+		if (end === -1) {
+			// Not a link: resume after the destination already read, not inside it. Re-reading it
+			// from every `[a](` within made a run of them quadratic (43 s for 300k characters).
+			// urlZones reads that span as a destination too, so the two still agree.
+			re.lastIndex = Math.max(re.lastIndex, destEnd);
+			continue;
+		}
+		re.lastIndex = end;
 		const isImage = m[1] === "!";
 		const textStart = start + m[1].length + 1;
 		const textEnd = textStart + m[2].length;
@@ -1183,7 +1238,8 @@ function maskReferenceLinks(text, out) {
 }
 
 function maskBareUrls(text, out) {
-	const re = /\b(?:https?:\/\/|www\.)/gi;
+	// After `_` too, as in urlZones: `_https://…_` is an emphasised URL.
+	const re = /(?<![A-Za-z0-9$])(?:https?:\/\/|www\.)/gi;
 	let m;
 	while ((m = re.exec(text)) !== null) {
 		const end = bareUrlEnd(text, m.index);
@@ -1201,7 +1257,7 @@ function maskBareUrls(text, out) {
 function bareUrlEnd(text, start) {
 	let depth = 0;
 	let j = start;
-	for (; j < text.length && j - start < 2000; j++) {
+	for (; j < text.length; j++) {
 		const c = text[j];
 		if (c === " " || c === "\t" || c === "\n" || c === "\r" || c === "<" || c === ">" || c === "[" || c === "]" || c === "`") break;
 		if (c === "(") depth++;
