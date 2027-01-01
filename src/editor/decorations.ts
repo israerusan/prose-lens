@@ -46,6 +46,38 @@ function markClass(mark: Mark): string {
  * build than the analysis that produced it, and building it once per analysis rather
  * than once per scroll frame keeps scrolling completely free.
  */
+/**
+ * The parts of [from, to) that are prose: split at every run the mask blanked (inline code,
+ * math, a URL) — a masked space where the source has a non-space. One logical sentence, one
+ * count, several painted pieces. Linear in the range.
+ */
+/** Space, tab, line feed, carriage return: the whitespace the mask keeps as it is. */
+function isSpace(code: number): boolean {
+	return code === 32 || code === 9 || code === 10 || code === 13;
+}
+
+export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, from: number, to: number): Array<[number, number]> {
+	const { masked, source } = analysis;
+	const out: Array<[number, number]> = [];
+	let start = -1;
+	for (let i = from; i < to; i++) {
+		const hidden = masked.charCodeAt(i) === 32 && !isSpace(source.charCodeAt(i));
+		if (hidden) {
+			if (start >= 0) out.push([start, i]);
+			start = -1;
+		} else if (start < 0) start = i;
+	}
+	if (start >= 0) out.push([start, to]);
+	// Trim the whitespace a split leaves at a piece's edges, and drop pieces that are only that.
+	const trimmed: Array<[number, number]> = [];
+	for (let [a, b] of out) {
+		while (a < b && isSpace(source.charCodeAt(a))) a++;
+		while (b > a && isSpace(source.charCodeAt(b - 1))) b--;
+		if (b > a) trimmed.push([a, b]);
+	}
+	return trimmed;
+}
+
 export function buildDecorations(analysis: Analysis, settings: ProseLensSettings): DecorationSet {
 	const ranges: Array<{ from: number; to: number; value: Decoration }> = [];
 
@@ -57,25 +89,24 @@ export function buildDecorations(analysis: Analysis, settings: ProseLensSettings
 		analysis.sentences.forEach((sentence, index) => {
 			const cls = HEAT_CLASS[bands[index]];
 			if (!cls || sentence.to <= sentence.from) return;
-			ranges.push({
-				from: sentence.from,
-				to: sentence.to,
-				value: Decoration.mark({ class: cls }),
-			});
+			const value = Decoration.mark({ class: cls });
+			for (const [from, to] of proseSegments(analysis, sentence.from, sentence.to)) {
+				ranges.push({ from, to, value });
+			}
 		});
 	}
 
 	if (settings.marksEnabled) {
 		for (const mark of analysis.marks) {
 			if (mark.to <= mark.from) continue;
-			ranges.push({
-				from: mark.from,
-				to: mark.to,
-				value: Decoration.mark({
-					class: markClass(mark),
-					attributes: { title: mark.message },
-				}),
+			const value = Decoration.mark({
+				class: markClass(mark),
+				attributes: { title: mark.message },
 			});
+			// A long sentence spans whatever sits inside it; its tint must not paint the inline
+			// code or math it contains. Word and phrase marks never contain masked text.
+			const segments = mark.rule === "longSentence" ? proseSegments(analysis, mark.from, mark.to) : [[mark.from, mark.to]];
+			for (const [from, to] of segments) ranges.push({ from, to, value });
 		}
 	}
 

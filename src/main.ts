@@ -25,7 +25,7 @@ import { ProsePanelView, VIEW_TYPE_PROSE_PANEL } from "./ui/ProsePanelView";
 import { StatusBar } from "./ui/StatusBar";
 import { noticeFocus, noticeMarks, noticeMuted, registerCommands } from "./commands";
 import { Notice } from "obsidian";
-import { loadSettingsFile, SerialWriter } from "./core/settingsFile.mjs";
+import { loadSettingsFile, parseExternalSettings, SerialWriter } from "./core/settingsFile.mjs";
 import type { SkipReason } from "./editor/proseLensExtension";
 
 /**
@@ -102,7 +102,18 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	private baselines = new Map<string, Baseline>();
 	private saveTimer: number | null = null;
 	/** Every data.json write, one at a time, each with the settings as they are at its turn. */
-	private writer = new SerialWriter((data) => this.app.vault.adapter.write(this.dataPath(), data));
+	/**
+	 * The text of our own last write. Obsidian reports every change to data.json, ours included
+	 * (only saveData marks a write as the plugin's own), so without this each toggle re-read the
+	 * file and rebuilt the settings tab under the user's keyboard focus.
+	 */
+	private lastWritten: string | null = null;
+	/** False after a load that fell back to defaults: no first-run welcome on top of that notice. */
+	private loadedCleanly = true;
+	private writer = new SerialWriter((data) => {
+		this.lastWritten = data;
+		return this.app.vault.adapter.write(this.dataPath(), data);
+	});
 	/**
 	 * data.json exists but could not be read (or backed up): nothing is written this session,
 	 * so the only copy of the ignore list, the mutes and the license key is never overwritten.
@@ -229,7 +240,9 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 * something that greets the user on every launch.
 	 */
 	private async revealPanelOnce(): Promise<void> {
-		if (this.settings.hasSeenWelcome) return;
+		// After a load that fell back to defaults, hasSeenWelcome is false only because it was
+		// lost; a welcome on top of the "settings were damaged" notice reads as a reinstall.
+		if (this.settings.hasSeenWelcome || !this.loadedCleanly) return;
 		this.settings.hasSeenWelcome = true;
 		await this.saveSettings();
 		await this.activatePanel();
@@ -257,7 +270,14 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 
 	async loadSettings(): Promise<void> {
 		// Every coercion lives in normalizeSettings, where a test can reach it without an app.
-		this.settings = normalizeSettings(await this.readSettingsFile(true));
+		let stored: unknown = null;
+		try {
+			stored = await this.readSettingsFile();
+		} catch {
+			// Unreadable: writes are held and the user was told; defaults for this session. Thrown
+			// out of onload, it failed the whole plugin instead.
+		}
+		this.settings = normalizeSettings(stored);
 		this.editorSignature = editorSignature(this.settings);
 	}
 
@@ -271,30 +291,42 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 * at all holds every write this session. `onLoad` says whether this is the startup read,
 	 * which is the only one allowed to change the held state.
 	 */
-	private async readSettingsFile(onLoad: boolean): Promise<unknown> {
+	private async readSettingsFile(): Promise<unknown> {
 		const path = this.dataPath();
 		const dir = path.slice(0, path.length - "/data.json".length);
 		const outcome = await loadSettingsFile(this.app.vault.adapter, dir, Date.now());
 		if (outcome.kind === "ok") return outcome.data;
+		this.loadedCleanly = false;
 		console.error(`[${PRODUCT_NAME}] data.json could not be read`, outcome.error);
 		if (outcome.kind === "recovered") {
-			if (onLoad) {
-				new Notice(
-					`${PRODUCT_NAME}: its settings file was damaged, so defaults are in use. A copy was kept as ${outcome.backupPath.split("/").pop() ?? "a backup"} in the plugin folder.`,
-					15000
-				);
-			}
-			return null;
-		}
-		if (onLoad) {
-			this.settingsHeld = true;
 			new Notice(
-				`${PRODUCT_NAME}: its settings file couldn't be read, so defaults are in use and no change will be saved until Obsidian restarts.`,
+				`${PRODUCT_NAME}: its settings file was damaged, so defaults are in use. A copy was kept as ${outcome.backupPath.split("/").pop() ?? "a backup"} in the plugin folder.`,
 				15000
 			);
+			return null;
 		}
-		// A later read that fails keeps what is in memory.
+		this.settingsHeld = true;
+		new Notice(
+			`${PRODUCT_NAME}: its settings file couldn't be read, so defaults are in use and no change will be saved until Obsidian restarts.`,
+			15000
+		);
 		throw outcome.error;
+	}
+
+	/**
+	 * data.json as it is now, for a change made elsewhere (sync, another device); null when it is
+	 * our own last write, unreadable, or does not parse. A half-synced file is the common case
+	 * here, and unlike at load the settings in memory are good: treating it as "damaged, use
+	 * defaults" replaced them, and the next save wrote the defaults over the file.
+	 */
+	private async readExternalChange(): Promise<unknown> {
+		let raw: string;
+		try {
+			raw = await this.app.vault.adapter.read(this.dataPath());
+		} catch {
+			return null;
+		}
+		return parseExternalSettings(raw, this.lastWritten);
 	}
 
 	/** Write data.json now; rejects if the write fails (saveData would have hidden it). */
@@ -336,12 +368,10 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 */
 	async onExternalSettingsChange(): Promise<void> {
 		if (this.saveTimer !== null) return;
-		let loaded: ReturnType<typeof normalizeSettings>;
-		try {
-			loaded = normalizeSettings(await this.readSettingsFile(false));
-		} catch {
-			return; // half-synced or unreadable: keep what is in memory
-		}
+		if (this.settingsHeld) return; // the file was unreadable at load; nothing to merge into
+		const stored = await this.readExternalChange();
+		if (stored === null) return; // our own write, half-synced or unreadable: keep what is in memory
+		const loaded = normalizeSettings(stored);
 		// Re-checked after the read: an edit made while it was in flight is newer still.
 		if (this.saveTimer !== null) return;
 		this.settings = loaded;
@@ -399,7 +429,8 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	 * @returns true when Pro actually flipped — the caller re-renders on that, and only that
 	 */
 	async refreshLicense(persistUnchanged = false, coalesce = false): Promise<boolean> {
-		const verified = this.settings.licenseKey
+		// A paste of only spaces or line breaks is no key, not a key that failed to verify.
+		const verified = this.settings.licenseKey.trim()
 			? LicenseManager.verify(this.settings.licenseKey)
 			: null;
 		const transition = resolveLicenseTransition(

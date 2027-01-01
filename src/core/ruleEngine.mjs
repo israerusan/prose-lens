@@ -67,6 +67,15 @@ const PHRASE_RULES = [
  * @param {Partial<import("./types.d.mts").RuleOptions>} [options]
  * @returns {import("./types.d.mts").Analysis}
  */
+/** True when the text before `at` (skipping spaces) is an opening quote or a colon. */
+function opensClause(text, at) {
+	let i = at - 1;
+	while (i >= 0 && (text[i] === " " || text[i] === "\t")) i--;
+	if (i < 0) return false;
+	const c = text[i];
+	return c === ":" || c === '"' || c === "\u201C" || c === "'" || c === "\u2018" || c === "(" || c === "\u2014";
+}
+
 export function analyze(text, options = {}) {
 	const opts = {
 		...DEFAULT_RULE_OPTIONS,
@@ -140,7 +149,9 @@ export function analyze(text, options = {}) {
 			// adverb; a fiction writer saw every mention of a character underlined. The first word
 			// of a sentence is capitalised anyway, so "Finally, ..." still counts. (A name that
 			// opens a sentence is still marked: the rarer miss, and one right-click ignores.)
-			const looksLikeName = i > 0 && word.text[0] !== lower[0];
+			// A word that opens a quotation or follows a colon is capitalised for that reason
+			// (`He said, "Slowly, now."`, `Step one: Carefully remove…`), like a sentence start.
+			const looksLikeName = i > 0 && word.text[0] !== lower[0] && !opensClause(masked, word.from);
 			if (!matched && markAdverbs && !looksLikeName && lower.length >= 4 && lower.endsWith("ly") && !ADVERB_EXCEPTIONS.has(lower)) {
 				marks.push({
 					from: word.from,

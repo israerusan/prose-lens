@@ -34,7 +34,9 @@ export class StatusBar {
 		// Saying nothing is what made a skipped note look like a broken plugin. It costs one
 		// short string to say the plugin is working and chose not to run.
 		if (skipped) {
-			this.el.setText(skipped.reason === "muted" ? "Prose muted" : "Prose paused");
+			// One word per state, the command's own: "paused" is what the user did, "too long" is
+			// what the size limit did. The size case used to say "paused" too, so "resume" muted it.
+			this.el.setText(skipped.reason === "muted" ? "Prose paused" : "Note too long");
 			// aria-label only: Obsidian draws its tooltip from it, and a native title on top
 			// showed the same text twice.
 			this.el.removeAttribute("title");
@@ -60,7 +62,9 @@ export class StatusBar {
 
 /** One plain sentence explaining why a note has no marks. Shared by the panel. */
 export function describeSkip(skipped: SkipReason): string {
-	if (skipped.reason === "muted") return "Marks are muted for this note.";
+	if (skipped.reason === "muted") {
+		return "Analysis is paused for this note: no marks, grade or focus mode. Run “Pause or resume analysis in this note” to resume.";
+	}
 	return (
 		`This note is too large for live analysis ` +
 		`(${skipped.chars.toLocaleString()} characters, limit ${skipped.limit.toLocaleString()}). ` +

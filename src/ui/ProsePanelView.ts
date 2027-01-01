@@ -163,6 +163,31 @@ export class ProsePanelView extends ItemView {
 	}
 
 	render(): void {
+		// Every analysis (so every pause in typing) rebuilds the panel; a keyboard user's focused
+		// row would be destroyed with it. Remember it by what it points at, and restore it below.
+		const focusKey = this.focusedRowKey();
+		try {
+			this.renderContent();
+		} finally {
+			if (focusKey) this.restoreFocus(focusKey);
+		}
+	}
+
+	private focusedRowKey(): string | null {
+		const active = this.contentEl.ownerDocument?.activeElement;
+		if (!active?.instanceOf(HTMLElement) || !this.contentEl.contains(active)) return null;
+		const { plRule, plEcho, plTarget } = active.dataset;
+		if (plRule) return `[data-pl-rule="${plRule}"]`;
+		if (plEcho) return `[data-pl-echo="${CSS.escape(plEcho)}"]`;
+		if (plTarget) return `[data-pl-target="${plTarget}"]`;
+		return null;
+	}
+
+	private restoreFocus(selector: string): void {
+		this.contentEl.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+	}
+
+	private renderContent(): void {
 		this.stale = false;
 		const root = this.contentEl;
 		root.empty();

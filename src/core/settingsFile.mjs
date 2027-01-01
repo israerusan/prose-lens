@@ -46,6 +46,23 @@ export async function loadSettingsFile(io, dir, now) {
  * never land last with an older copy. A failed write rejects to its own caller
  * only; the writes queued behind it still run.
  */
+/**
+ * data.json after a change made elsewhere (sync, another device): the settings object, or null to
+ * keep what is in memory. Null for our own last write (Obsidian reports those too), and for a file
+ * that is not a JSON object. A half-synced file is the usual case mid-session, and unlike at load
+ * the settings in memory are good: "damaged, use defaults" would replace them, and the next save
+ * would write the defaults over the file.
+ */
+export function parseExternalSettings(raw, lastWritten) {
+	if (raw === lastWritten) return null;
+	try {
+		const parsed = JSON.parse(raw);
+		return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+	} catch {
+		return null;
+	}
+}
+
 export class SerialWriter {
 	/** @param {(data: string) => Promise<void>} writeFn */
 	constructor(writeFn) {

@@ -330,7 +330,8 @@ function mount(
 	assert.ok(text.toLowerCase().includes("settings"), "and where to change it");
 
 	const muted = mount({ isPro: false }, "", { reason: "muted" });
-	assert.ok(muted.root.text().includes("muted"), "a muted note says it is muted");
+	assert.ok(muted.root.text().includes("paused"), "a paused note says it is paused, in the command's own word");
+	assert.ok(muted.root.text().includes("to resume"), "and how to resume it");
 	assert.ok(!muted.root.text().includes("Open a note"));
 }
 

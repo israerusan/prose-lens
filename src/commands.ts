@@ -34,7 +34,18 @@ export function registerCommands(plugin: ProseLensPlugin): void {
 			// view is the sidebar, and the command vanished from the palette.
 			const path = plugin.activeMarkdownView()?.file?.path;
 			if (!path) return false;
-			if (!checking) void plugin.toggleMuted(path);
+			if (checking) return true;
+			// A note over the size limit is not paused, and "resuming" it used to pause it instead:
+			// the status bar said "paused", the command muted it, and raising the limit then
+			// still showed nothing.
+			const skipped = plugin.currentSkip();
+			if (skipped?.reason === "too-large" && !plugin.settings.mutedPaths.includes(path)) {
+				new Notice(
+					`This note is too long for live analysis (${skipped.chars.toLocaleString()} characters, limit ${skipped.limit.toLocaleString()}), not paused. Raise the limit in settings, under Performance.`
+				);
+				return true;
+			}
+			void plugin.toggleMuted(path);
 			return true;
 		},
 	});
@@ -100,13 +111,13 @@ export function registerCommands(plugin: ProseLensPlugin): void {
 			if (!mark?.word) return;
 			const target = mark.word;
 
-			const label = RULE_LABELS.find((rule) => rule.id === mark.rule)?.name.toLowerCase();
+			const label = RULE_LABELS.find((rule) => rule.id === mark.rule)?.one;
 			menu.addItem((item) =>
 				item
 					// Honest about the reach: an ignore is a word, silenced under every rule in every
 					// note ("really" is both a doubled word and a hedge). The rule is named so the
 					// user knows which mark they are looking at.
-					.setTitle(label ? `Ignore "${target}" everywhere (marked as ${withArticle(singular(label))})` : `Ignore "${target}" everywhere`)
+					.setTitle(label ? `Ignore "${target}" everywhere (marked as ${label})` : `Ignore "${target}" everywhere`)
 					.setIcon("eye-off")
 					.onClick(() => {
 						void plugin.ignoreWord(target);
@@ -114,16 +125,6 @@ export function registerCommands(plugin: ProseLensPlugin): void {
 			);
 		})
 	);
-}
-
-/** "Weasel words" -> "weasel word". The menu names one word, not a category. */
-function singular(label: string): string {
-	return label.endsWith("s") ? label.slice(0, -1) : label;
-}
-
-/** "adverb" -> "an adverb". The menu used to read `as a adverb`. */
-function withArticle(noun: string): string {
-	return `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
 }
 
 /**

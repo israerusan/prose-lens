@@ -82,4 +82,60 @@ function mask(text) {
 	assert.deepEqual(words(mask("Go [there](https://x.y) now.\n\n[there]: /z\n")), ["Go", "there", "now."]);
 }
 
+// --- Round 2 #1: only `-->` closes an HTML comment -----------------------------------------
+{
+	// A second `<!--` inside a comment is comment text, not its end.
+	assert.deepEqual(words(mask("<!-- hidden <!-- still hidden --> Clearly visible.")), ["Clearly", "visible."]);
+	assert.ok(rules("<!-- hidden <!-- still hidden --> Clearly visible.").includes("weasel"));
+	// Several nested openers, one closer: all hidden, prose after it visible.
+	assert.deepEqual(words(mask("<!-- a <!-- b <!-- c --> after")), ["after"]);
+	// Unclosed even with a nested opener: literal.
+	assert.ok(mask("<!-- a <!-- b\n\nReal prose.").includes("Real prose."));
+}
+
+// --- Round 2 #2: inline math in the same document-order scan ------------------------------
+{
+	// A backtick inside inline math is math; it used to pair with a later one, hide the prose
+	// between and expose the code.
+	const doc = "$x ` y$ Clearly visible `code` after.";
+	assert.deepEqual(words(mask(doc)), ["Clearly", "visible", "after."]);
+	assert.ok(rules(doc).includes("weasel"));
+	// The other way round: a `$` inside a code span is code.
+	assert.deepEqual(words(mask("Run `echo $x` then $y$ done.")), ["Run", "then", "done."]);
+	// Currency is prose, exactly as before.
+	assert.deepEqual(words(mask("It cost $5 and the report was written for $10.")), ["It", "cost", "$5", "and", "the", "report", "was", "written", "for", "$10."]);
+	// Math starting with a digit stays prose (decided).
+	assert.ok(mask("$2x + 3$ was solved.").includes("2x + 3"));
+	// Inline math does not cross a line, and does not close after whitespace.
+	assert.ok(mask("$a\nb$ c").includes("a"), "no closer on the same line: literal");
+	assert.deepEqual(words(mask("$a $b c$ d")), ["d"], "the first $ closes at the first $ after non-space");
+	// Display math still wins over a single $ inside it.
+	assert.deepEqual(words(mask("$$ a $b $$ after")), ["after"]);
+}
+
+// --- Round 2 #3: a reference definition cannot interrupt a paragraph ----------------------
+{
+	// Directly under prose, the line is part of that paragraph: visible, and it defines nothing.
+	const doc = "Prose before\n[id]: https://example.com\n\nA [link][id] here.";
+	const out = mask(doc);
+	assert.ok(out.includes("[id]:"), "the would-be definition stays visible prose");
+	assert.ok(out.includes("[link][id]"), "and the label is undefined, so the reference is literal");
+	// After a blank line, a heading, or another definition, it is a definition.
+	assert.deepEqual(words(mask("Text.\n\n[a]: /x\n[b]: /y\n\n[one][a] [two][b]")), ["Text.", "one", "two"]);
+	assert.deepEqual(words(mask("# Title\n[a]: /x\nSee [it][a].")), ["See", "it", "."]);
+	assert.deepEqual(words(mask("[a]: /x\nSee [a].")), ["See", "a", "."], "at the start of the note");
+	// Inside a quote, under a quoted paragraph line: still a paragraph continuation.
+	assert.ok(mask("> Quoted prose\n> [a]: /x\n").includes("[a]:"));
+}
+
 console.log("mask-hardening: ok");
+
+// Round 2 (Claude #4): a line that merely starts with `[Label]:` is prose, not a definition.
+{
+	const line = "[Edit]: the server was moved yesterday by the team.";
+	assert.ok(words(maskText(line)).includes("moved"), "prose after the colon is not a link destination");
+	assert.ok(rules(line).includes("passive"), "so its passive is still marked");
+	for (const def of ["[id]: https://example.com", '[id]: https://example.com "Title"', "[id]: <a b.md> (Title)", "[id]: ./notes/a.md 'T'"]) {
+		assert.equal(maskText(def).trim(), "", def);
+	}
+}

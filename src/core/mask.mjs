@@ -81,8 +81,7 @@ export function maskText(text) {
 	// blank whole paragraphs; once a range is masked, nothing in it may open or close a span.
 	// The backslashes that escape a backtick are prose, so they survive into the scan text.
 	const passes = [
-		maskInlineCode, // and %%comments%%, <!-- comments --> and $$math$$: whichever opens first wins
-		maskMath,
+		maskInlineCode, // and %%comments%%, <!-- comments -->, $$math$$ and $math$: whichever opens first wins
 		maskHtml,
 		maskWikilinks,
 		maskMarkdownLinks,
@@ -539,9 +538,11 @@ function maskLineKinds(text, out) {
  * match is linear in the document — no input can make it quadratic. A stray backtick
  * ("Press the ` key.") still cannot pair across a paragraph break.
  *
- * Obsidian comments (`%%like this%%`), HTML comments (`<!-- -->`) and display math
- * (`$$ … $$`) go through the SAME scan, because whichever opens first wins: a backtick or a
- * `$` inside a comment is hidden text, and a `%%` or `<!--` inside a code span is code.
+ * Obsidian comments (`%%like this%%`), HTML comments (`<!-- -->`), display math (`$$ … $$`)
+ * and inline math (`$x$`) go through the SAME scan, because whichever opens first wins: a
+ * backtick or a `$` inside a comment is hidden text, a `%%` or `<!--` inside a code span is
+ * code, and a backtick inside `$x ` y$` is math (it used to pair with a later backtick, hide
+ * the prose between and expose the code).
  * Masked in separate passes, one always ran first and got the other wrong — "%%was `old%% is
  * `new`" blanked the visible "is" and exposed the comment, and a backtick inside `<!-- -->`
  * paired with one in the prose after it. These three pair in document order and may cross
@@ -549,18 +550,27 @@ function maskLineKinds(text, out) {
  * regexes stopped at 5,000 characters and a longer comment or formula was analysed as prose.
  * Unclosed, each is literal rather than allowed to swallow the rest of the note.
  *
- * Every token has a key, the list its closer is looked up in: a backtick run's length, -1 for
- * `%%`, -3 for `$$`, and -2 for `<!--`, whose closer is the closer-only `-->` token (which
- * can never open anything).
+ * Every token has a `key` (the list it is filed in, as a closer) and an opener looks its closer
+ * up in `closes` (its own key unless set): a backtick run's length, -1 for `%%`, -3 for `$$`,
+ * -5 for `$`. `<!--` is filed under -4, a list nothing looks in, and closes from -2, where
+ * only the closer-only `-->` token lives: so a second `<!--` inside a comment is comment text,
+ * never its end, and `-->` can never open anything.
+ *
+ * Inline math keeps the currency rule LaTeX itself uses: `$` opens only before a character
+ * that is not whitespace or a digit (`$5` is money, `$x` is math), closes only after one that
+ * is not whitespace, and the span stays on one line within 500 characters. "It cost $5 and
+ * the report was written for $10" is prose throughout.
  */
 function maskInlineCode(text, out) {
-	/** @type {Array<{start: number, length: number, paragraph: number, key: number, opens: boolean, block?: boolean}>} */
+	/** @type {Array<{start: number, length: number, paragraph: number, line: number, key: number, closes?: number, opens: boolean, canClose?: boolean, block?: boolean}>} */
 	const runs = [];
 	let paragraph = 0;
+	let line = 0;
 	for (let i = 0; i < text.length; ) {
 		const char = text[i];
 		if (char === "\n") {
 			if (isBlankLineBreak(text, i)) paragraph++;
+			line++;
 			i++;
 			continue;
 		}
@@ -570,17 +580,32 @@ function maskInlineCode(text, out) {
 			continue;
 		}
 		if (char === "$" && text[i + 1] === "$") {
-			runs.push({ start: i, length: 2, paragraph, key: -3, opens: true, block: true });
+			runs.push({ start: i, length: 2, paragraph, line, key: -3, opens: true, block: true });
 			i += 2;
 			continue;
 		}
+		if (char === "$") {
+			const after = text[i + 1];
+			const before = text[i - 1];
+			runs.push({
+				start: i,
+				length: 1,
+				paragraph,
+				line,
+				key: -5,
+				opens: after !== undefined && !/[\s\d]/.test(after),
+				canClose: before !== undefined && !/\s/.test(before),
+			});
+			i += 1;
+			continue;
+		}
 		if (char === "<" && text.startsWith("<!--", i)) {
-			runs.push({ start: i, length: 4, paragraph, key: -2, opens: true, block: true });
+			runs.push({ start: i, length: 4, paragraph, line, key: -4, closes: -2, opens: true, block: true });
 			i += 4;
 			continue;
 		}
 		if (char === "-" && text.startsWith("-->", i)) {
-			runs.push({ start: i, length: 3, paragraph, key: -2, opens: false, block: true });
+			runs.push({ start: i, length: 3, paragraph, line, key: -2, opens: false, block: true });
 			i += 3;
 			continue;
 		}
@@ -594,7 +619,7 @@ function maskInlineCode(text, out) {
 		// still close one: backslashes are literal inside code, so `C:\` ends at its backtick.
 		let slashes = 0;
 		while (text[i - 1 - slashes] === "\\") slashes++;
-		runs.push({ start: i, length, paragraph, key: length, opens: slashes % 2 === 0 });
+		runs.push({ start: i, length, paragraph, line, key: length, opens: slashes % 2 === 0 });
 		i += length;
 	}
 	if (runs.length < 2) return;
@@ -608,18 +633,31 @@ function maskInlineCode(text, out) {
 	});
 	/** @type {Map<number, number>} next unexamined position in each byKey list */
 	const cursor = new Map();
+	// For inline math, the position (in the `$` list) of the next `$` that can close, computed
+	// once from the end: an opener finds its candidate in O(1), so a line of `$a $b $c …` that
+	// never closes costs one look per opener, not a walk over everything after it.
+	const dollars = byKey.get(-5) ?? [];
+	const nextClosing = new Int32Array(dollars.length + 1).fill(dollars.length);
+	for (let j = dollars.length - 1; j >= 0; j--) nextClosing[j] = runs[dollars[j]].canClose ? j : nextClosing[j + 1];
 
 	let consumedUntil = -1;
 	for (let index = 0; index < runs.length; index++) {
 		const opener = runs[index];
 		if (opener.start < consumedUntil || !opener.opens) continue;
-		const key = opener.key;
+		const key = opener.closes ?? opener.key;
 		const list = byKey.get(key) ?? [];
 		let k = cursor.get(key) ?? 0;
 		while (k < list.length && list[k] <= index) k++;
 		cursor.set(key, k);
 		if (k === list.length) continue;
-		const closer = runs[list[k]];
+		let closer = runs[list[k]];
+		if (key === -5) {
+			// Inline math: the first `$` that can close, on the same line, within 500 characters.
+			const j = nextClosing[k];
+			if (j === list.length) continue;
+			closer = runs[list[j]];
+			if (closer.line !== opener.line || closer.start - opener.start > 500) continue;
+		}
 		// No closer in this paragraph: the backticks are literal text. (A comment or a math
 		// block may span paragraphs.)
 		if (!opener.block && closer.paragraph !== opener.paragraph) continue;
@@ -633,52 +671,6 @@ function isBlankLineBreak(text, index) {
 	let k = index + 1;
 	while (k < text.length && (text[k] === " " || text[k] === "\t" || text[k] === "\r")) k++;
 	return k >= text.length || text[k] === "\n";
-}
-
-function maskMath(text, out) {
-	// `$$ … $$` display math is paired in maskInlineCode (document order, no length cap).
-	maskInlineMath(text, out);
-}
-
-/**
- * Inline math, WITHOUT eating currency.
- *
- * The old regex was /\$[^$\n]{1,500}?\$/g — any two dollar signs on a line. So
- * "It cost $5 and the report was written by experts for $10" silently blanked the entire
- * clause between the two amounts, and the analysis went blind to real prose. Money in a
- * note is far more common than inline LaTeX.
- *
- * The discriminator is the one LaTeX itself uses: a math span may not open with
- * whitespace or a digit (`$5` is money, `$x` is math), and may not close with whitespace.
- */
-function maskInlineMath(text, out) {
-	let i = 0;
-	while (i < text.length) {
-		if (text[i] !== "$") {
-			i++;
-			continue;
-		}
-		const after = text[i + 1];
-		if (after === undefined || /[\s\d]/.test(after)) {
-			i++;
-			continue;
-		}
-		let j = i + 1;
-		let close = -1;
-		while (j < text.length && text[j] !== "\n" && j - i <= 500) {
-			if (text[j] === "$" && !/\s/.test(text[j - 1])) {
-				close = j;
-				break;
-			}
-			j++;
-		}
-		if (close === -1) {
-			i++;
-			continue;
-		}
-		blank(out, i, close + 1);
-		i = close + 1;
-	}
 }
 
 function maskHtml(text, out) {
@@ -749,12 +741,25 @@ function normalizeLabel(label) {
  * the text, `[text][id]`, `[id][]` and `[id]` keep only the visible text, as `[text](url)`
  * does. A reference only counts when its label is defined: an undefined `[like this]` is
  * literal text the reader sees, brackets and all. Footnotes (`[^1]`) are not references.
+ *
+ * A definition cannot interrupt a paragraph (CommonMark): "Prose before" followed directly by
+ * "[id]: https://…" is one paragraph, both lines visible, and `id` defines nothing. So a
+ * definition counts only at the start of the note or under a line that is blank by now: a
+ * blank line, a heading, a fence, a table or frontmatter (all masked by earlier passes), or
+ * another definition (masked just above, as the scan runs top to bottom).
  */
 function maskReferenceLinks(text, out) {
 	const labels = new Set();
-	const definition = /^[ ]{0,3}\[([^\]\n^][^\]\n]{0,299})\]:[ \t]*\S[^\n]*$/gm;
+	// One destination token (or <…>), then at most a quoted or parenthesised title, then the end
+	// of the line: `[Update]: the server was moved` is a line of prose, not a definition.
+	const definition = /^[ ]{0,3}\[([^\]\n^][^\]\n]{0,299})\]:[ \t]*(?:<[^>\n]*>|\S+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
 	let m;
 	while ((m = definition.exec(text)) !== null) {
+		if (m.index > 0) {
+			const prevEnd = m.index - 1; // the newline ending the line above
+			const prevStart = text.lastIndexOf("\n", prevEnd - 1) + 1;
+			if (!isBlankRange(out, prevStart, prevEnd)) continue;
+		}
 		labels.add(normalizeLabel(m[1]));
 		blank(out, m.index, m.index + m[0].length);
 	}

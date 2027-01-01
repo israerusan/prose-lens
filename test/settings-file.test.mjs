@@ -1,7 +1,19 @@
 // data.json is read and written directly (Obsidian's loadData/saveData hide
 // both read and write failures): see src/core/settingsFile.mjs.
 import assert from "node:assert/strict";
-import { loadSettingsFile, SerialWriter } from "../src/core/settingsFile.mjs";
+import { loadSettingsFile, parseExternalSettings, SerialWriter } from "../src/core/settingsFile.mjs";
+
+// A change arriving mid-session: a half-synced file must keep what is in memory (null), never
+// fall back to defaults, and our own last write must not be re-read as someone else's.
+{
+	const good = JSON.stringify({ licenseKey: "PL-abc", ignoredWords: ["real"] });
+	assert.deepEqual(parseExternalSettings(good, null), { licenseKey: "PL-abc", ignoredWords: ["real"] });
+	assert.equal(parseExternalSettings('{"licenseKey":"PL-abc","ignoredWords":["real', null), null, "truncated by a sync client");
+	assert.equal(parseExternalSettings("", null), null, "emptied mid-write");
+	assert.equal(parseExternalSettings("[]", null), null, "not a settings object");
+	assert.equal(parseExternalSettings("null", null), null);
+	assert.equal(parseExternalSettings(good, good), null, "our own write echoed back");
+}
 
 function memIO(files = {}, { failRead = false, failWrite = false } = {}) {
 	return {

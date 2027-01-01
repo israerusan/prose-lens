@@ -25,3 +25,12 @@ assert.deepEqual(adverbs("Finally, the rain stopped. Slowly she turned."), ["fin
 }
 
 console.log("hardening-115: ok");
+
+// Round 2 (Claude #5): capitalised by a quote or a colon is not a name.
+{
+	const { analyze: run } = await import("../src/core/ruleEngine.mjs");
+	const adverbs = (doc) => run(doc, { isPro: true }).marks.filter((m) => m.rule === "adverb").length;
+	assert.equal(adverbs('He whispered, "Slowly, now." She nodded.'), 1, "dialogue after a speech tag");
+	assert.equal(adverbs("Step one: Carefully remove the cover."), 1, "after a colon");
+	assert.equal(adverbs("Then Emily arrived and Kelly left."), 0, "names mid-sentence are still names");
+}

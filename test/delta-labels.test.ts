@@ -13,3 +13,9 @@ for (const rule of RULE_LABELS) {
 }
 
 console.log("delta-labels: ok");
+
+// The ignore menu reads `marked as <one>`: every rule needs its own singular, with the right article.
+for (const rule of RULE_LABELS) {
+	assert.match(rule.one, /^(a [^aeiou]|an [aeiou])/i, `${rule.id}: "${rule.one}"`);
+}
+assert.equal(RULE_LABELS.find((rule) => rule.id === "passive")?.one, "a passive phrase");

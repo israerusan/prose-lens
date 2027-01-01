@@ -212,6 +212,8 @@ function stringArray(value: unknown): string[] {
 export interface RuleLabel {
 	id: string;
 	name: string;
+	/** One of them, with its article, for "marked as …": "a passive phrase", not "a passive voice". */
+	one: string;
 	desc: string;
 	pro?: boolean;
 }
@@ -222,20 +224,22 @@ export interface RuleLabel {
  * rendered as a free one.
  */
 export const RULE_LABELS: readonly RuleLabel[] = [
-	{ id: "adverb", name: "Adverbs", desc: "Words ending in -ly. A stronger verb usually beats one." },
+	{ id: "adverb", name: "Adverbs", one: "an adverb", desc: "Words ending in -ly. A stronger verb usually beats one." },
 	{
 		id: "passive",
 		name: "Passive voice",
+		one: "a passive phrase",
 		desc: "Marks be-verb plus past participle. A heuristic, so it is deliberately conservative — and it marks 'should be done' quietly, because that is the register of instructions.",
 	},
-	{ id: "hedge", name: "Hedges", desc: "Qualifiers that weaken a claim: maybe, somewhat, I think." },
-	{ id: "weasel", name: "Weasel words", desc: "Unsupported intensifiers: many, clearly, significantly." },
-	{ id: "doubled", name: "Doubled words", desc: "The same word twice in a row." },
-	{ id: "cliche", name: "Cliches", desc: "Phrases the reader's eye slides over." },
-	{ id: "longSentence", name: "Long sentences", desc: "Sentences past the thresholds below." },
+	{ id: "hedge", name: "Hedges", one: "a hedge", desc: "Qualifiers that weaken a claim: maybe, somewhat, I think." },
+	{ id: "weasel", name: "Weasel words", one: "a weasel word", desc: "Unsupported intensifiers: many, clearly, significantly." },
+	{ id: "doubled", name: "Doubled words", one: "a doubled word", desc: "The same word twice in a row." },
+	{ id: "cliche", name: "Cliches", one: "a cliche", desc: "Phrases the reader's eye slides over." },
+	{ id: "longSentence", name: "Long sentences", one: "a long sentence", desc: "Sentences past the thresholds below." },
 	{
 		id: "deslop",
 		name: "De-slop marks",
+		one: "a de-slop mark",
 		desc: "Phrasing tells of machine-generated prose. A highlighter, not a detector — it never scores your writing.",
 		pro: true,
 	},
