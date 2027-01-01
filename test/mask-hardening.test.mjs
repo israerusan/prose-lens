@@ -318,4 +318,13 @@ function mask(text) {
 	assert.deepEqual(words(maskText("[a](b\\)c) d.")), ["a", "d."], "an escaped paren stays in the destination");
 }
 
+// Round 9 (Claude): bare URLs keep balanced parentheses; an escape never crosses a line.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	assert.deepEqual(words(maskText("See https://en.wikipedia.org/wiki/Mercury_(planet) for details.")), ["See", "for", "details."]);
+	assert.deepEqual(words(maskText("(see https://x.test/a) now.")), ["(see", ")", "now."], "an unbalanced ) ends the URL");
+	const win = words(maskText("Path [dir](C:\\Users\\\n$x$ is clearly math."));
+	assert.ok(!win.includes("$x$") && win.includes("clearly"), JSON.stringify(win));
+}
+
 console.log("mask-hardening: ok");

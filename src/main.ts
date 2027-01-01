@@ -1,4 +1,4 @@
-import { MarkdownView, Plugin, TFile, type WorkspaceLeaf } from "obsidian";
+import { MarkdownView, Notice, Plugin, TFile, type WorkspaceLeaf } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import type { Analysis } from "./core/types.d.mts";
 import type { Snapshot } from "./core/delta.d.mts";
@@ -24,7 +24,6 @@ import { analysisDriftField, analysisField } from "./editor/state";
 import { ProsePanelView, VIEW_TYPE_PROSE_PANEL } from "./ui/ProsePanelView";
 import { StatusBar } from "./ui/StatusBar";
 import { noticeFocus, noticeMarks, noticeMuted, registerCommands } from "./commands";
-import { Notice } from "obsidian";
 import { loadSettingsFile, parseExternalSettings, SerialWriter } from "./core/settingsFile.mjs";
 import type { SkipReason } from "./editor/proseLensExtension";
 
@@ -779,8 +778,6 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	private pathFor(view: EditorView): string | null {
 		return this.markdownViewFor(view)?.file?.path ?? null;
 	}
-
-
 
 	private isActiveEditor(view: EditorView): boolean {
 		// Same reason as activeMarkdownView: with the prose panel focused, the active view is

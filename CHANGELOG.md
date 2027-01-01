@@ -37,7 +37,9 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   text, and a comment opener or backtick line inside math is math; a code span
   running on to the next line hides what is inside it, and neither it nor a
   stray `$$` in prose can pair with backticks or an `echo $$` in a later code
-  block (both hid the rest of the note); an escaped `\$` is a dollar sign, not
+  block (both hid the rest of the note); a `$` inside a link or URL
+  (`?$select=`, `$filter`) is part of the URL, not the start of math, and a
+  URL with parentheses (`…/wiki/Mercury_(planet)`) is one URL; an escaped `\$` is a dollar sign, not
   math; long comments and `$$`
   blocks are no longer cut at 5,000 characters; indented code inside a
   blockquote is code; reference links keep only their visible text (including

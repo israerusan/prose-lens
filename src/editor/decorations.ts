@@ -1,4 +1,5 @@
 import { Decoration, type DecorationSet } from "@codemirror/view";
+import { urlZones } from "../core/mask.mjs";
 import type { Analysis, Mark } from "../core/types.d.mts";
 import { rhythm } from "../core/rhythm.mjs";
 import type { ProseLensSettings } from "../settings";
@@ -73,8 +74,16 @@ function opensEmbed(source: string, k: number): boolean {
  * sentence a "starts here" bar before every emphasised word. One logical sentence, one count,
  * several painted pieces. Linear in the range.
  */
+/** urlZones for the analysed text, computed once per text: proseSegments runs per sentence. */
+let zoneCache: { source: string; zones: Uint8Array } | null = null;
+function zonesFor(source: string): Uint8Array {
+	if (zoneCache?.source !== source) zoneCache = { source, zones: urlZones(source) };
+	return zoneCache.zones;
+}
+
 export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, from: number, to: number): Array<[number, number]> {
 	const { masked, source } = analysis;
+	const zones = zonesFor(source);
 	const hidden = (i: number): boolean => masked.charCodeAt(i) === 32 && !isSpace(source.charCodeAt(i));
 	const out: Array<[number, number]> = [];
 	let start = from;
@@ -89,9 +98,10 @@ export function proseSegments(analysis: Pick<Analysis, "masked" | "source">, fro
 		// Anywhere in the run, not just its first character: **`code`** starts with the bold.
 		let embed = false;
 		for (let k = i; k < end && !embed; k++) {
-			// A link's destination and an HTML tag are markup, whatever they hold: a `$` in
-			// `(https://x.test/$id)` or a backtick in a title attribute is not an embed.
-			const skipTo = source.startsWith("](", k) ? source.indexOf(")", k + 2) : source.charCodeAt(k) === 60 && !source.startsWith("<!--", k) ? tagEnd(source, k, end) : -1;
+			// A URL (the mask's own zones: link destinations and bare URLs) and an HTML tag are
+			// markup, whatever they hold: a `$` in `?$select=` or a backtick in a title is not an embed.
+			if (zones[k]) continue;
+			const skipTo = source.charCodeAt(k) === 60 && !source.startsWith("<!--", k) ? tagEnd(source, k, end) : -1;
 			if (skipTo !== -1 && skipTo < end) {
 				k = skipTo;
 				continue;

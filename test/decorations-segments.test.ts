@@ -58,3 +58,10 @@ console.log("decorations-segments: ok");
 	const src = 'Some <span title="a > $x">long</span> words here.';
 	assert.equal(proseSegments({ source: src, masked: maskText(src) }, 0, src.length).length, 1);
 }
+
+// Round 9: the paint uses the mask's URL zones (bare URLs, nested parens in destinations).
+{
+	for (const src of ["Query www.graph.test/me?$select=id for the long words here.", "See https://graph.test/me?$select=id for the long words here.", "See [page](https://a.test/a(b)$c) for the long words here."]) {
+		assert.equal(proseSegments({ source: src, masked: maskText(src) }, 0, src.length).length, 1, src);
+	}
+}

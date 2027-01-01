@@ -999,7 +999,7 @@ function opensFenceLine(text, start) {
  * `www.`, to the next space, backtick or angle bracket). Only `$` consults it: every other
  * delimiter inside a URL keeps its meaning, so a comment or formula around one still closes.
  */
-function urlZones(text) {
+export function urlZones(text) {
 	const zones = new Uint8Array(text.length);
 	for (let i = 0; i < text.length; i++) {
 		const c = text[i];
@@ -1008,7 +1008,8 @@ function urlZones(text) {
 			let j = i + 2;
 			for (; j < text.length; j++) {
 				const d = text[j];
-				if (d === "\\") {
+				// An escape never carries the destination over a line break.
+				if (d === "\\" && text[j + 1] !== "\n") {
 					j++;
 					continue;
 				}
@@ -1027,8 +1028,7 @@ function urlZones(text) {
 		if ((c === "h" || c === "H" || c === "w" || c === "W") && (i === 0 || !/[\w$]/.test(text[i - 1]))) {
 			const head = text.slice(i, i + 8).toLowerCase();
 			if (head.startsWith("http://") || head.startsWith("https://") || head.startsWith("www.")) {
-				let j = i;
-				while (j < text.length && !/[\s`<>]/.test(text[j])) j++;
+				const j = bareUrlEnd(text, i);
 				zones.fill(1, i, j);
 				i = j - 1;
 			}
@@ -1183,16 +1183,35 @@ function maskReferenceLinks(text, out) {
 }
 
 function maskBareUrls(text, out) {
-	const re = /\b(?:https?:\/\/|www\.)[^\s<>()[\]]{1,2000}/gi;
+	const re = /\b(?:https?:\/\/|www\.)/gi;
 	let m;
 	while ((m = re.exec(text)) !== null) {
-		// GFM autolinks leave trailing punctuation outside the link, and so must the mask:
-		// "Read https://example.com/docs. This was…" otherwise lost its full stop and the two
-		// sentences merged into one, skewing the grade and the long-sentence rule.
-		let end = m.index + m[0].length;
-		while (end > m.index + 1 && /[.,:;!?'"*_~]/.test(text[end - 1])) end--;
+		const end = bareUrlEnd(text, m.index);
 		blank(out, m.index, end);
+		re.lastIndex = Math.max(end, m.index + 1);
 	}
+}
+
+/**
+ * Where the bare URL at `start` ends, as a GFM autolink does: at a space or `<`/`>`, and at
+ * a `)` only when it is not balanced inside the URL (`…/wiki/Mercury_(planet)` is one link),
+ * then without trailing punctuation: "Read https://example.com/docs. This was…" otherwise lost
+ * its full stop and two sentences merged into one. The one extent rule for the mask and urlZones.
+ */
+function bareUrlEnd(text, start) {
+	let depth = 0;
+	let j = start;
+	for (; j < text.length && j - start < 2000; j++) {
+		const c = text[j];
+		if (c === " " || c === "\t" || c === "\n" || c === "\r" || c === "<" || c === ">" || c === "[" || c === "]" || c === "`") break;
+		if (c === "(") depth++;
+		else if (c === ")") {
+			if (depth === 0) break;
+			depth--;
+		}
+	}
+	while (j > start + 1 && /[.,:;!?'"*_~]/.test(text[j - 1])) j--;
+	return j;
 }
 
 function maskTagsAndRefs(text, out) {
