@@ -128,7 +128,6 @@ function mask(text) {
 	assert.ok(mask("> Quoted prose\n> [a]: /x\n").includes("[a]:"));
 }
 
-console.log("mask-hardening: ok");
 
 // Round 2 (Claude #4): a line that merely starts with `[Label]:` is prose, not a definition.
 {
@@ -240,3 +239,22 @@ console.log("mask-hardening: ok");
 	const m = words(maskText("Press ` key\n- [ ] ```js\n  let v = `value`;\n  ```\nAfter quickly written."));
 	assert.ok(!m.includes("value") && !m.includes("`value`;") && m.includes("quickly"), JSON.stringify(m));
 }
+
+// Round 6 (Claude): the fence-line test is linear, and a code span wrapped inside a list item
+// does not turn a later item fence into a root fence.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const timed = (label, text, limitMs) => {
+		const at = performance.now();
+		maskText(text);
+		const ms = performance.now() - at;
+		assert.ok(ms < limitMs, `${label}: ${ms.toFixed(0)} ms`);
+	};
+	timed("spaced list markers", "Run `make` now.\n```\n" + ("-   ".repeat(40) + "-\n").repeat(200) + "```\n", 500);
+	timed("tabbed markers", "A `b` c.\n" + ("-\t\t\t".repeat(30) + "-\n").repeat(200), 500);
+	timed("fences, no blank lines", "a ` b\n```\nx `y`\n```\n".repeat(15000), 1500);
+	const m = words(maskText("- Run `npm\n  install` first:\n  ```bash\n  npm i\n\nThe report was written quickly by the team."));
+	assert.ok(m.includes("quickly") && m.includes("team."), JSON.stringify(m));
+}
+
+console.log("mask-hardening: ok");

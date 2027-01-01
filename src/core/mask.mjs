@@ -251,7 +251,10 @@ function maskFencedCode(text, out) {
 		const end = comments.scan(from + start, to);
 		if (end > to) {
 			while (index + 1 < lines.length && lines[index + 1].from <= end) index++;
-			itemContent = -1;
+			// A comment or `$$` block spanning lines ends the list; a code span wrapped inside a
+			// list item does not. Reset for one, a fence opened later in the item became a root
+			// fence and, still unclosed, hid every paragraph after the list.
+			if (comments.blockReach) itemContent = -1;
 			prevBlank = false;
 		}
 	}
@@ -288,6 +291,8 @@ class CommentScanner {
 	/** Scan [from, to); returns the offset just past the last comment closed (beyond `to` when one spanned lines). */
 	scan(from, to) {
 		const text = this.text;
+		/** Whether the reach past `to` came from a comment or `$$` block (not a wrapped code span). */
+		this.blockReach = false;
 		let end = to;
 		let i = from;
 		let reach = to;
@@ -345,6 +350,7 @@ class CommentScanner {
 						const lineEnd = text.indexOf("\n", stop);
 						end = lineEnd === -1 ? text.length : lineEnd;
 						reach = stop > to ? Math.max(stop, to + 1) : reach;
+						if (stop > to) this.blockReach = true;
 					}
 					i = stop;
 					continue;
@@ -380,6 +386,7 @@ class CommentScanner {
 				const lineEnd = text.indexOf("\n", stop);
 				end = lineEnd === -1 ? text.length : lineEnd;
 				reach = stop > to ? Math.max(stop, to + 1) : reach;
+				if (stop > to) this.blockReach = true;
 			}
 			i = stop;
 		}
@@ -411,11 +418,12 @@ class CommentScanner {
 	nextFenceLine(from) {
 		if (this.fenceLines === null) {
 			this.fenceLines = [];
-			// The fence pass's openers: quoted, in list items, and after a task checkbox (`- [ ] ```js`).
-			const opener = /^[ \t]{0,3}(?:>[ \t]?)*(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:\[[ xX]\][ \t]+)?[ \t]*(?:`{3,}|~{3,})/gm;
-			for (let m = opener.exec(this.text); m !== null; m = opener.exec(this.text)) {
-				this.fenceLines.push(m.index);
-				opener.lastIndex = m.index + m[0].length;
+			const text = this.text;
+			for (let start = 0; start <= text.length; ) {
+				if (opensFenceLine(text, start)) this.fenceLines.push(start);
+				const next = text.indexOf("\n", start);
+				if (next === -1) break;
+				start = next + 1;
 			}
 		}
 		const lines = this.fenceLines;
@@ -935,7 +943,41 @@ function isEscaped(text, index) {
 	return slashes % 2 === 1;
 }
 
-/** True when the newline at `index` is followed by a line that is blank. */
+/**
+ * Whether the line starting at `start` opens a fence, where the fence pass would see one: after
+ * up to three spaces, blockquote markers, list markers and a task checkbox (`- [ ] ```js`).
+ * A hand-written scan, one step per character: the regex it replaces backtracked exponentially
+ * on a line of spaced list markers (`- - - - …`), freezing the editor for seconds per analysis.
+ */
+function opensFenceLine(text, start) {
+	let k = start;
+	const blank = () => {
+		while (text[k] === " " || text[k] === "\t") k++;
+	};
+	blank();
+	while (text[k] === ">") {
+		k++;
+		blank();
+	}
+	for (;;) {
+		const c = text[k];
+		let m = k;
+		if (c === "-" || c === "*" || c === "+") m = k + 1;
+		else if (c >= "0" && c <= "9") {
+			while (m - k < 9 && text[m] >= "0" && text[m] <= "9") m++;
+			m = text[m] === "." || text[m] === ")" ? m + 1 : k;
+		}
+		if (m === k || (text[m] !== " " && text[m] !== "\t")) break;
+		k = m;
+		blank();
+	}
+	if (text[k] === "[" && (text[k + 1] === " " || text[k + 1] === "x" || text[k + 1] === "X") && text[k + 2] === "]" && (text[k + 3] === " " || text[k + 3] === "\t")) {
+		k += 3;
+		blank();
+	}
+	return fenceAt(text, k) !== null;
+}
+
 /** Whether only indentation or blockquote markers precede `index` on its line. */
 function startsLine(text, index) {
 	for (let k = index - 1; k >= 0; k--) {
@@ -946,6 +988,7 @@ function startsLine(text, index) {
 	return true;
 }
 
+/** True when the newline at `index` is followed by a line that is blank. */
 function isBlankLineBreak(text, index) {
 	let k = index + 1;
 	while (k < text.length && (text[k] === " " || text[k] === "\t" || text[k] === "\r")) k++;
