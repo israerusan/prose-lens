@@ -1,4 +1,4 @@
-import { MarkdownView, Plugin, type WorkspaceLeaf } from "obsidian";
+import { MarkdownView, Plugin, TFile, type WorkspaceLeaf } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import type { Analysis } from "./core/types.d.mts";
 import type { Snapshot } from "./core/delta.d.mts";
@@ -146,7 +146,7 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 				// never fire an editor update on the way back to it, so blanking here left the
 				// status bar empty and the panel showing the PREVIOUS note's numbers.
 				const path = file?.path ?? null;
-				this.captureOpeningText(path);
+				if (file) this.captureOpeningText(file);
 				this.activeAnalysis = path ? (this.analyses.get(path) ?? null) : null;
 				this.activeSkip = path ? (this.skips.get(path) ?? null) : null;
 				this.statusBar?.render(
@@ -556,15 +556,21 @@ export default class ProseLensPlugin extends Plugin implements EditorHost {
 	/**
 	 * "Since you opened this note" starts HERE, not at the first analysis: that one waits for a
 	 * pause in typing, so edits made straight after opening were folded into the baseline and
-	 * the delta showed no change for them. file-open fires once the leaf holds the note and
-	 * before anyone can have typed in it. The empty signature has the baseline scored lazily,
-	 * under whatever the settings are when the panel first asks (currentBaseline).
+	 * the delta showed no change for them. The text comes from the file, not the editor: at
+	 * file-open the editor has not loaded the note yet (it read as empty, so the whole note
+	 * counted as "added"), while the file holds exactly what was opened. The empty signature
+	 * has it scored lazily, under whatever the settings are when the panel asks.
 	 */
-	private captureOpeningText(path: string | null): void {
-		if (!path || this.baselines.has(path)) return;
-		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-		if (view?.file?.path !== path) return; // the first analysis takes the baseline instead
-		this.baselines.set(path, { text: view.editor.getValue(), signature: "", snapshot: snapshot(null) });
+	private captureOpeningText(file: TFile): void {
+		const path = file.path;
+		if (file.extension !== "md" || this.baselines.has(path)) return;
+		void this.app.vault.cachedRead(file).then(
+			(text) => {
+				// A first analysis that landed in the meantime took it from the editor instead.
+				if (!this.baselines.has(path)) this.baselines.set(path, { text, signature: "", snapshot: snapshot(null) });
+			},
+			() => undefined // unreadable: the first analysis takes the baseline, as before
+		);
 	}
 
 	currentBaseline(): Snapshot | null {
