@@ -29,7 +29,7 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   a sentence are no longer marked, including right after dialogue
   (`"We should go," Rowly said.`). An adverb opening a quotation, following
   a colon or a dash (`"*Slowly*, now."`, `Step one: Carefully…`,
-  `— Suddenly…`) still is.
+  `— Suddenly…`, also on the line after the colon) still is.
 - **What the mask hides matches what Obsidian shows:** an HTML comment ends at
   its first `-->`, even with a `<!--` inside it; inline math, code and
   comments are paired in one pass, so a backtick inside `$…$` no longer hides
@@ -92,7 +92,7 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   grade and cut long-sentence marks short. Titles (Mr., Dr., Prof.), e.g.,
   "at St. Paul's", Fig. 3 and initials now stay inside their sentence; a
   sentence that ends on a time (3 p.m.), a unit (40 ms), Jr., Elm St., the U.S.
-  or a letter ("plan A.") still ends there.
+  Oak Dr., World War I, Plan B or a letter ("plan A.") still ends there.
 - **The license field keeps focus** when a keystroke turns Pro off (the tab
   redraws around it).
 - **Walking marks with a hotkey** shows each mark's notice for its full time;

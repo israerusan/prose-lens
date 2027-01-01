@@ -159,7 +159,7 @@ function sentenceSpans(chunk) {
  * exactly, so "40 ms.", "one more rep." or "I have MS." still end their sentence.
  */
 const TITLES = new Set([
-	"Mr", "Mrs", "Ms", "Mx", "Dr", "Prof", "Rev", "Hon", "Gen", "Col", "Capt", "Lt", "Sgt", "Gov",
+	"Mr", "Mrs", "Ms", "Mx", "Prof", "Rev", "Hon", "Gen", "Col", "Capt", "Lt", "Sgt", "Gov",
 	"Sen", "Rep", "Pres",
 ]);
 
@@ -184,38 +184,51 @@ function joinAbbreviations(chunk, spans) {
 	const joined = [];
 	for (const span of spans) {
 		const last = joined[joined.length - 1];
-		if (last && endsInAbbreviation(chunk.slice(Math.max(last.from, last.to - 80), last.to), chunk.slice(span.from, Math.min(span.to, span.from + 40)))) {
+		const from = Math.max(last?.from ?? 0, (last?.to ?? 0) - 80);
+		if (last && endsInAbbreviation(chunk.slice(from, last.to), chunk.slice(span.from, Math.min(span.to, span.from + 40)), from === last.from)) {
 			last.to = span.to;
 		} else joined.push({ ...span });
 	}
 	return joined;
 }
 
+/** Street suffixes that are also titles or saints: "at St. Paul's", "Dr. Lee" vs "Elm St.", "Oak Dr.". */
+const PLACE_OR_TITLE = new Set(["St", "Mt", "Ft", "Dr"]);
+
 /**
  * Whether `sentence` ends in a period that is surely not a sentence end, given the start of
- * the `next` one. Joined: a title ("Mr."), an inline abbreviation ("e.g."), "Fig."/"No." before
- * a number, "St."/"Mt."/"Ft." before a capitalised name and not after one ("at St. Paul's", not
- * "Elm St. The house"), and an initial that starts its sentence, follows a capitalised word, or
- * comes before another initial ("J. R. R. Tolkien", "George R. R. Martin", "met J. R. R. …").
- * Left split, as accepted misses: "The U.S. Army", "Old St. Paul", "I met J. Tolkien", and
- * "Type A. Then" (joined).
+ * the `next` one (`whole`: `sentence` is the whole of it, not its last characters). Joined:
+ * - a title ("Mr.", "Prof."), an inline abbreviation ("e.g.", also "E.g." opening a line),
+ *   "Fig."/"No." before a number;
+ * - "St."/"Mt."/"Ft."/"Dr." before a capitalised word, after a lowercase word or as the
+ *   sentence's first word ("at St. Paul's", "Then Dr. Lee"), not after a name or a number
+ *   ("Elm St. The house", "Oak Dr. Suddenly", "5th St. Finally");
+ * - a capital initial that starts its sentence, follows another initial, or comes before one
+ *   ("J. R. R. Tolkien", "George R. R. Martin", "He met J. R. R. Tolkien").
+ * Everything else keeps the segmenter's split, since a false join hides a sentence boundary and
+ * the adverb rule then reads the next sentence's "Finally" as a name. So these split, as
+ * accepted misses: "The U.S. Army", "Old St. Paul", "I met J. Tolkien", "John F. Kennedy".
+ * And these end, as they should: "World War I. He", "Plan B. The", "plan A. It", "3 p.m. Bring",
+ * "40 ms. The", "King Jr. Later".
  */
-function endsInAbbreviation(sentence, next) {
+function endsInAbbreviation(sentence, next, whole) {
 	const m = /(?:^|[\s(["'“‘])([A-Za-z]+(?:\.[A-Za-z]+)*)\.\s*$/.exec(sentence);
 	if (!m) return false;
 	const word = m[1];
 	const before = sentence.slice(0, m.index + m[0].indexOf(word)).trimEnd();
 	const prev = /(\S+)$/.exec(before)?.[1];
+	const first = whole && prev === undefined;
+	const prevIsFirst = whole && prev !== undefined && before.length === prev.length;
 	const nextWord = /^\s*(\S+)/.exec(next)?.[1] ?? "";
+	const initial = (w) => /^[A-Z]\.$/.test(w);
 	if (word.length === 1) {
 		if (word < "A" || word > "Z") return false;
-		if (prev === undefined || /^[A-Z]/.test(prev)) return true;
-		return /^[A-Z]\.$/.test(nextWord);
+		return first || (prev !== undefined && initial(prev)) || initial(nextWord);
 	}
-	if (TITLES.has(word) || INLINE.has(word)) return true;
+	if (TITLES.has(word) || INLINE.has(word.toLowerCase())) return true;
 	if (NUMBERED.has(word)) return /^\d/.test(nextWord);
-	if (word === "St" || word === "Mt" || word === "Ft") {
-		return (prev === undefined || !/^[A-Z]/.test(prev)) && /^[A-Z]/.test(nextWord);
+	if (PLACE_OR_TITLE.has(word)) {
+		return (first || prevIsFirst || (prev !== undefined && /^[a-z]/.test(prev))) && /^[A-Z]/.test(nextWord);
 	}
 	return false;
 }

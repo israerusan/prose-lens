@@ -74,6 +74,12 @@ function opensClause(masked, source, at) {
 	while (i >= 0 && markup(i)) i--;
 	const touching = i;
 	while (i >= 0 && (isSpace(source[i]) || markup(i))) i--;
+	// One soft line break is stepped over ("The instruction was:\nCarefully …"), not a blank line.
+	if (i >= 0 && source[i] === "\n") {
+		let k = i - 1;
+		while (k >= 0 && (isSpace(source[k]) || source[k] === "\r" || markup(k))) k--;
+		if (k >= 0 && source[k] !== "\n") i = k;
+	}
 	if (i < 0) return false;
 	const c = source[i];
 	if (c === ":" || c === "\u201C" || c === "\u2018" || c === "\u2014") return true;

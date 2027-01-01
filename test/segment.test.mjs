@@ -96,6 +96,18 @@ assert.ok(Date.now() - started < 5000, "segmentation of a large document must no
 		["Latency dropped to 40 ms. The cache helped a lot.", 2],
 		["I did one more rep. Then I stopped for the day.", 2],
 		["I have MS. It is hard some days.", 2],
+		["My grandfather fought in World War I. He never spoke of it.", 2],
+		["The ship was named for Queen Elizabeth I. She launched it.", 2],
+		["See Appendix B. It lists every source.", 2],
+		["We need a Plan B. The first one failed.", 2],
+		["Grade: B. Next year will be better.", 2],
+		["She lives on Oak Dr. The house is blue.", 2],
+		["She lives on 5th St. Finally, she moved.", 2],
+		// and these stay whole
+		["E.g. Paris is big.", 1],
+		["I.e. it works.", 1],
+		["Then Dr. Smith arrived late.", 1],
+		["The meeting with Dr. Alvarez ran long.", 1],
 	]) assert.equal(count(text), n, text);
 	// Runs of joins stay linear (the joined sentence's whole text was re-read per join).
 	const started = Date.now();

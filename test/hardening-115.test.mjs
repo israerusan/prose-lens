@@ -32,6 +32,10 @@ console.log("hardening-115: ok");
 	const adverbs = (doc) => run(doc, { isPro: true }).marks.filter((m) => m.rule === "adverb").length;
 	assert.equal(adverbs('He whispered, "Slowly, now." She nodded.'), 1, "dialogue after a speech tag");
 	assert.equal(adverbs("Step one: Carefully remove the cover."), 1, "after a colon");
+	assert.equal(adverbs("The instruction was:\nCarefully remove the cover."), 1, "after a colon and a soft line break");
+	assert.equal(adverbs("The instruction was:\r\nCarefully remove the cover."), 1, "CRLF too");
+	assert.equal(adverbs("World War I. Finally he came home."), 1, "a false join never hides the next sentence's adverb");
+	assert.equal(adverbs("We moved to Oak Dr. Suddenly the rent doubled."), 1, "Oak Dr. ends its sentence");
 	assert.equal(adverbs("Then Emily arrived and Kelly left."), 0, "names mid-sentence are still names");
 }
 
