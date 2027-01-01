@@ -439,4 +439,17 @@ function mask(text) {
 	assert.ok(performance.now() - t0 < 4000, "spans in link scans stay linear");
 }
 
+// Round 15 (Claude): a link's destination and title are never walked for links.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	const w = words(maskText("Read [the guide](https://x.com/wiki/![x) and then really check every setting below](https://y.com) twice."));
+	assert.ok(w.includes("really") && w.includes("then") && w.includes("below]("), JSON.stringify(w));
+	const t2 = words(maskText('Read [the guide](https://x.com/a "Step ![1") and really check it](https://y.com) twice.'));
+	assert.ok(t2.includes("really"), JSON.stringify(t2));
+	const t0 = performance.now();
+	maskText("[a](x".repeat(32000) + ")".repeat(32000));
+	maskText("[a [b](x".repeat(20000) + ")".repeat(20000) + "]".repeat(20000));
+	assert.ok(performance.now() - t0 < 3000, "nested destinations stay linear");
+}
+
 console.log("mask-hardening: ok");

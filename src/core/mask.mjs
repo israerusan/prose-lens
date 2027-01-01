@@ -1067,21 +1067,56 @@ function linkTailEnd(text, at) {
 }
 
 /**
- * A link starting at the `[` at `open`, as both urlZones and maskMarkdownLinks read one, so the
- * two cannot drift: null when the `[` is escaped, has no closing `]` (see linkScan) or no `(`
- * after it; otherwise the closing `]`, where the destination ends, and where the link ends
- * (after its `)`), or -1 when what follows is no link (readLink, memoised by start).
+ * A link starting at the `[` at `open`: null when the `[` is escaped, has no closing `]` (see
+ * linkScan) or no `(` after it; otherwise the closing `]`, where the destination ends, and where
+ * the link ends (after its `)`), or -1 when what follows is no link (readLink).
  */
-function linkAt(text, open, scan) {
+function linkAt(text, open, close) {
 	if (isEscaped(text, open)) return null; // `\[label](x)` is literal text
-	const close = scan.close[open];
-	if (close === -1 || text[close + 1] !== "(") return null;
-	let link = scan.links.get(close + 2);
-	if (link === undefined) {
-		link = readLink(text, close + 2);
-		scan.links.set(close + 2, link);
+	const at = close[open];
+	if (at === -1 || text[at + 1] !== "(") return null;
+	const link = readLink(text, at + 2);
+	return { close: at, destEnd: link.destEnd, end: link.end };
+}
+
+/**
+ * Every link in `text`, in order, as both urlZones and maskMarkdownLinks read them, so the two
+ * cannot drift: `onLink(open, link, image)` for each (linkAt's reading; `image` when a `!`
+ * precedes it). The walk goes into a link's label, for the links and images inside it (a badge
+ * `[![b](i)](u)`), but never into its destination or title: a `[` there is part of a URL, and
+ * walking it re-read the rest of the note from every `[x](` nested in one (27 s for 192k
+ * characters). An image is stepped over whole, and a failed link past the destination it read.
+ */
+function walkLinks(text, onLink) {
+	const close = linkScan(text);
+	// Links whose label the walk is inside: leaving one's label skips its tail.
+	const inside = [];
+	let i = 0;
+	for (;;) {
+		let next = text.indexOf("[", i);
+		while (inside.length > 0 && (next === -1 || next > inside[inside.length - 1].close)) {
+			const outer = inside.pop();
+			if (next !== -1 && next < outer.end) next = text.indexOf("[", outer.end);
+		}
+		if (next === -1) return;
+		const link = linkAt(text, next, close);
+		if (link === null) {
+			i = next + 1;
+			continue;
+		}
+		if (link.end === -1) {
+			i = Math.max(next + 1, link.destEnd);
+			continue;
+		}
+		const image = text[next - 1] === "!" && !isEscaped(text, next - 1);
+		onLink(next, link, image);
+		if (image) {
+			i = link.end;
+			continue;
+		}
+		inside.push(link);
+		i = next + 1;
 	}
-	return { close, destEnd: link.destEnd, end: link.end };
 }
 
 /**
@@ -1126,7 +1161,7 @@ function linkScan(text) {
 		if (c === "[") open.push(i);
 		else if (c === "]" && open.length > 0) close[open.pop()] = i;
 	}
-	return { close, links: new Map() };
+	return close;
 }
 
 /**
@@ -1180,22 +1215,11 @@ function spanCloser(text) {
  */
 export function urlZones(text) {
 	const zones = new Uint8Array(text.length);
-	const scan = linkScan(text);
+	// The whole tail, the title too: a `$` in `"About $PATH"` is no math either.
+	walkLinks(text, (open, link) => zones.fill(1, link.close + 2, link.end));
 	for (let i = 0; i < text.length; i++) {
+		if (zones[i]) continue; // a link's tail: done
 		const c = text[i];
-		if (c === "[") {
-			// Walked exactly as maskMarkdownLinks walks: into a parsed link's label (for the links
-			// and images inside it), past a failed destination (rescanning it was quadratic).
-			const link = linkAt(text, i, scan);
-			if (link === null) continue;
-			if (link.end === -1) {
-				if (link.destEnd > i + 1) i = link.destEnd - 1;
-				continue;
-			}
-			// The whole tail, the title too: a `$` in `"About $PATH"` is no math either.
-			zones.fill(1, link.close + 2, link.end);
-			continue;
-		}
 		// After `_` too: `_https://…_` is an emphasised URL.
 		if ((c === "h" || c === "H" || c === "w" || c === "W") && (i === 0 || !/[A-Za-z0-9$]/.test(text[i - 1]))) {
 			const head = text.slice(i, i + 8).toLowerCase();
@@ -1272,24 +1296,14 @@ function maskWikilinks(text, out) {
  * from every `[a](` inside made a run of them quadratic (43 s for 300k characters).
  */
 function maskMarkdownLinks(text, out) {
-	const scan = linkScan(text);
-	const re = /\[/g;
-	let m;
-	while ((m = re.exec(text)) !== null) {
-		const open = m.index;
-		const link = linkAt(text, open, scan);
-		if (link === null) continue;
-		if (link.end === -1) {
-			re.lastIndex = Math.max(re.lastIndex, link.destEnd);
-			continue;
-		}
-		if (text[open - 1] === "!" && !isEscaped(text, open - 1)) {
+	walkLinks(text, (open, link, image) => {
+		if (image) {
 			blank(out, open - 1, link.end); // alt text is not prose the reader reads
-			continue;
+			return;
 		}
 		blank(out, open, open + 1);
 		blank(out, link.close, link.end);
-	}
+	});
 	maskReferenceLinks(text, out);
 }
 
