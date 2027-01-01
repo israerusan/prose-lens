@@ -359,4 +359,14 @@ function mask(text) {
 	assert.ok(performance.now() - t0 < 2000, "failed link starts must not rescan their destination");
 }
 
+// Round 11: angle destinations stop at comment/code boundaries; `<`/`>` in a link's own
+// destination; an unclosed `(` is no link.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	assert.ok(!words(maskText("%% ](<foo%% $x$ quickly > later")).some((w) => w.includes("$x$")));
+	assert.deepEqual(words(maskText("See [a](https://x.com/?q=a>b) end.")), ["See", "a", "end."]);
+	assert.deepEqual(words(maskText("See [a](u<v.md) end.")), ["See", "a", "end."]);
+	assert.ok(words(maskText("[x](foo(bar \"title\") end.")).includes("[x](foo(bar"));
+}
+
 console.log("mask-hardening: ok");

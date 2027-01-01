@@ -994,23 +994,22 @@ function opensFenceLine(text, start) {
 }
 
 /**
- * 1 at every offset inside a link destination (`](…)`, as destinationEnd reads it) or a bare
- * URL (`http://`, `https://`, `www.`, as bareUrlEnd reads it). Only `$` consults it: every
- * other delimiter inside a URL keeps its meaning, so a comment or formula around one still closes.
- */
-/**
  * Where the link destination starting at `start` (just after `](`) ends. The one reading for
  * urlZones and maskMarkdownLinks, so the two cannot drift: `<…>` on one line, or a run with
  * balanced parentheses at any depth and backslash escapes that never cross a line, up to a
  * space or an unbalanced `)`, with no length cap (a pasted data-URI image is one destination).
- * A backtick, `<`, `>` or `%%` also ends it: ``](foo`` in a code span or `<!-- ](foo-->` in a
- * comment is no destination, and must not zone what follows.
+ * A backtick or `%%` also ends it, and, for urlZones (`strict`), `<` and `>`: ``](foo`` in a
+ * code span or `<!-- ](foo-->` in a comment is no destination, and must not zone what follows.
+ * A link's own destination may hold them (`[a](?q=a>b)`, which Obsidian renders as a link).
+ * `destinationDepth` is left at the depth where it stopped: nonzero is an unbalanced `(`.
  */
-function destinationEnd(text, start) {
+function destinationEnd(text, start, strict = true) {
+	destinationDepth = 0;
 	if (text[start] === "<") {
 		for (let j = start + 1; j < text.length; j++) {
 			const d = text[j];
-			if (d === "\n" || d === "<") return start;
+			// A comment or code boundary ends it too: `%% ](<foo%% $x$ >` must not zone the math.
+			if (d === "\n" || d === "<" || d === "`" || (d === "%" && text[j + 1] === "%")) return start;
 			if (d === "\\" && text[j + 1] !== "\n") j++;
 			else if (d === ">") return j + 1;
 		}
@@ -1024,7 +1023,8 @@ function destinationEnd(text, start) {
 			j++;
 			continue;
 		}
-		if (d === "\n" || d === "\r" || d === " " || d === "\t" || d === "`" || d === "<" || d === ">") break;
+		if (d === "\n" || d === "\r" || d === " " || d === "\t" || d === "`") break;
+		if (strict && (d === "<" || d === ">")) break;
 		if (d === "%" && text[j + 1] === "%") break;
 		if (d === "(") depth++;
 		else if (d === ")") {
@@ -1032,8 +1032,12 @@ function destinationEnd(text, start) {
 			depth--;
 		}
 	}
+	destinationDepth = depth;
 	return Math.min(j, text.length);
 }
+
+/** The parenthesis depth where the last destinationEnd stopped. */
+let destinationDepth = 0;
 
 /**
  * Where an optional link title and the closing `)` end, from `at` (just after the
@@ -1050,7 +1054,7 @@ function linkTailEnd(text, at) {
 		for (; k < text.length && k - j <= 300; k++) {
 			const d = text[k];
 			if (d === "\n") return -1;
-			if (d === "\\") k++;
+			if (d === "\\" && text[k + 1] !== "\n") k++;
 			else if (d === close) break;
 		}
 		if (text[k] !== close) return -1;
@@ -1060,6 +1064,11 @@ function linkTailEnd(text, at) {
 	return text[j] === ")" ? j + 1 : -1;
 }
 
+/**
+ * 1 at every offset inside a link destination (`](…)`, as destinationEnd reads it) or a bare
+ * URL (`http://`, `https://`, `www.`, as bareUrlEnd reads it). Only `$` consults it: every
+ * other delimiter inside a URL keeps its meaning, so a comment or formula around one still closes.
+ */
 export function urlZones(text) {
 	const zones = new Uint8Array(text.length);
 	for (let i = 0; i < text.length; i++) {
@@ -1145,8 +1154,9 @@ function maskMarkdownLinks(text, out) {
 	let m;
 	while ((m = re.exec(text)) !== null) {
 		const start = m.index;
-		const destEnd = destinationEnd(text, start + m[0].length);
-		const end = linkTailEnd(text, destEnd);
+		const destEnd = destinationEnd(text, start + m[0].length, false);
+		// `[x](foo(bar "t")`: an unclosed `(` in the destination is no link, whatever follows.
+		const end = destinationDepth === 0 ? linkTailEnd(text, destEnd) : -1;
 		if (end === -1) {
 			// Not a link: resume after the destination already read, not inside it. Re-reading it
 			// from every `[a](` within made a run of them quadratic (43 s for 300k characters).

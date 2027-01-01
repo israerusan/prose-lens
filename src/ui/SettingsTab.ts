@@ -1,6 +1,6 @@
 import { PluginSettingTab, Setting, type SliderComponent } from "obsidian";
 import type ProseLensPlugin from "../main";
-import { BOUNDS, RULE_LABELS } from "../settings";
+import { BOUNDS, RULE_LABELS, SENTENCE_THRESHOLD_GAP } from "../settings";
 import { createExternalLink } from "./links";
 import { PRO_PRICE_LABEL, PRO_UNLOCK_SUMMARY, PRODUCT_NAME, PURCHASE_URL } from "../product";
 
@@ -196,9 +196,10 @@ export class ProseLensSettingTab extends PluginSettingTab {
 					.setDynamicTooltip()
 					.onChange((value) => {
 						this.plugin.settings.longSentenceWords = value;
-						if (this.plugin.settings.veryLongSentenceWords <= value) {
-							this.plugin.settings.veryLongSentenceWords = value + 5;
-							veryLongSlider?.setValue(value + 5);
+						const floor = value + SENTENCE_THRESHOLD_GAP;
+						if (this.plugin.settings.veryLongSentenceWords < floor) {
+							this.plugin.settings.veryLongSentenceWords = floor;
+							veryLongSlider?.setValue(floor);
 						}
 						// A slider fires once per step; coalesce the whole drag into one save.
 						this.plugin.queueSave();
@@ -214,7 +215,7 @@ export class ProseLensSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.veryLongSentenceWords)
 					.setDynamicTooltip()
 					.onChange((value) => {
-						const stored = Math.max(value, this.plugin.settings.longSentenceWords + 1);
+						const stored = Math.max(value, this.plugin.settings.longSentenceWords + SENTENCE_THRESHOLD_GAP);
 						this.plugin.settings.veryLongSentenceWords = stored;
 						// Snap the handle back to the value actually in force.
 						if (stored !== value) veryLongSlider?.setValue(stored);

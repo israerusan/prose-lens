@@ -44,6 +44,9 @@ export interface ProseLensSettings {
  * responding entirely — and the setting's own description framed raising it as the safe
  * option. A ceiling the machine can actually meet is not a limitation, it is the feature.
  */
+/** The least gap between the long and very-long sentence thresholds, enforced in one rule. */
+export const SENTENCE_THRESHOLD_GAP = 1;
+
 export const BOUNDS = {
 	longSentenceWords: { min: 15, max: 45 },
 	veryLongSentenceWords: { min: 25, max: 70 },
@@ -124,7 +127,7 @@ export function normalizeSettings(raw: unknown): ProseLensSettings {
 		// cross. A file that has them crossed would make every long sentence render as a
 		// very long one, so the same invariant is restored here rather than trusted.
 		veryLongSentenceWords: Math.max(
-			longSentenceWords + 1,
+			longSentenceWords + SENTENCE_THRESHOLD_GAP,
 			num(
 				data.veryLongSentenceWords,
 				DEFAULT_SETTINGS.veryLongSentenceWords,
