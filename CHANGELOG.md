@@ -39,7 +39,10 @@ A hardening release from repeated rounds of outside review (Codex and Claude).
   stray `$$` in prose can pair with backticks or an `echo $$` in a later code
   block (both hid the rest of the note); a `$` inside a link or URL
   (`?$select=`, `$filter`) is part of the URL, not the start of math, and a
-  URL with parentheses (`…/wiki/Mercury_(planet)`) is one URL; a code fence
+  URL with parentheses (`…/wiki/Mercury_(planet)`) is one URL; links are read
+  as Obsidian reads them, so link text with brackets or an image in it, a
+  badge (`[![build](badge.svg)](…)`), a wrapped label, a title and a long
+  pasted image are all markup, and an escaped `\[` is text; a code fence
   in a list item after a task checkbox is code; an escaped `\$` is a dollar
   sign, not math; long comments and `$$` blocks are no longer cut at 5,000
   characters; indented code inside a

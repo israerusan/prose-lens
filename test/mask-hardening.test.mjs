@@ -403,4 +403,24 @@ function mask(text) {
 	assert.deepEqual(words(maskText("[not\n\na label](x) end.")).includes("label](x)"), true);
 }
 
+// Round 14: one link reader (linkAt) for both passes: nested brackets, images beside text,
+// long inner images, escaped brackets, CRLF blank lines.
+{
+	const words = (s) => s.split(/\s+/).filter(Boolean);
+	assert.deepEqual(words(maskText("Read [the [v2] spec](docs/spec-finally.md) today.")), ["Read", "the", "[v2]", "spec", "today."]);
+	assert.ok(!words(maskText("Read [the [v2] spec](docs/spec-finally.md) today.")).some((w) => w.includes("finally")));
+	assert.deepEqual(words(maskText("[![icon](i.png) Download the guide](guide-really-quickly.pdf)")), ["Download", "the", "guide"]);
+	assert.deepEqual(words(maskText("[![shot](s.png) ](docs/actually-basically.md) ok.")), ["ok."]);
+	assert.deepEqual(words(maskText("[![shot](s.png)\n](docs/setup.md) ok.")), ["ok."]);
+	assert.deepEqual(words(maskText("[See ![alt](img)](url?$foo=1) visible prose $x$ after.")), ["See", "visible", "prose", "after."]);
+	const big = "[![chart](data:image/png;base64," + "A".repeat(300) + ")](report$v2.md) shows the cost went up by $x$ percent.";
+	assert.deepEqual(words(maskText(big)), ["shows", "the", "cost", "went", "up", "by", "percent."]);
+	assert.ok(words(maskText("\\[label](really) visible prose.")).some((w) => w.includes("really")), "an escaped [ is literal");
+	assert.ok(words(maskText("[a\r\n\r\nb](x.md) end.")).some((w) => w.includes("(x.md)")), "a CRLF blank line ends a label");
+	assert.deepEqual(words(maskText("[a\nb\nc](x.md) end.")), ["a", "b", "c", "end."]);
+	const t0 = performance.now();
+	for (const s of ["[".repeat(300000), "[![".repeat(100000), "[a](".repeat(75000), "[[a]](".repeat(50000), "[\n".repeat(150000)]) maskText(s);
+	assert.ok(performance.now() - t0 < 4000, "link starts stay linear");
+}
+
 console.log("mask-hardening: ok");

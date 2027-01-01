@@ -995,11 +995,8 @@ function opensFenceLine(text, start) {
 
 /**
  * The link after `](`, from `start` (just after the `(`): where its destination ends, and
- * where the whole link ends (after its closing `)`), or -1 when it is no link. The one reading
- * for urlZones and maskMarkdownLinks, so the two cannot drift: urlZones zones a link's tail
- * (destination and title) when that link parses, and a candidate that is no link
- * (`<!-- ](foo-->`, an unclosed `(`) zones nothing, so a `$` after it keeps its meaning. The
- * label rules match too (LABEL), up to the linear-time limits noted at maskMarkdownLinks.
+ * where the whole link ends (after its closing `)`), or -1 when it is no link. Called through
+ * linkAt.
  */
 function readLink(text, start) {
 	const { end: destEnd, depth } = destinationEnd(text, start);
@@ -1070,42 +1067,70 @@ function linkTailEnd(text, at) {
 }
 
 /**
- * 1 at every offset inside a link's destination (as readLink reads it) or a bare
- * URL (`http://`, `https://`, `www.`, as bareUrlEnd reads it). Only `$` consults it: every
- * other delimiter inside a URL keeps its meaning, so a comment or formula around one still closes.
+ * A link starting at the `[` at `open`, as both urlZones and maskMarkdownLinks read one, so the
+ * two cannot drift: null when the `[` is escaped, has no closing `]` (see linkScan) or no `(`
+ * after it; otherwise the closing `]`, where the destination ends, and where the link ends
+ * (after its `)`), or -1 when what follows is no link (readLink, memoised by start).
+ */
+function linkAt(text, open, scan) {
+	if (isEscaped(text, open)) return null; // `\[label](x)` is literal text
+	const close = scan.close[open];
+	if (close === -1 || text[close + 1] !== "(") return null;
+	let link = scan.links.get(close + 2);
+	if (link === undefined) {
+		link = readLink(text, close + 2);
+		scan.links.set(close + 2, link);
+	}
+	return { close, destEnd: link.destEnd, end: link.end };
+}
+
+/**
+ * For every `[`, its matching `]` (or -1), paired once by a stack in one linear pass: brackets
+ * nest (`[the [v2] spec](…)`, as CommonMark allows, and `[![icon](i.png) Download](guide.pdf)`
+ * or a badge `[![b](i)](u)`, whatever the length of the image's URL), escaped ones are text,
+ * and a blank line (`\r` counts as blank, as in isBlankLineBreak) closes nothing across it.
+ * Link text may wrap across soft line breaks, as Obsidian renders it. Pairing per `[` with a
+ * forward scan cost up to a second on a run of brackets.
+ */
+function linkScan(text) {
+	const close = new Int32Array(text.length).fill(-1);
+	const open = [];
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i];
+		if (c === "\\") {
+			i++;
+			continue;
+		}
+		if (c === "\n" && isBlankLineBreak(text, i)) open.length = 0;
+		else if (c === "[") open.push(i);
+		else if (c === "]" && open.length > 0) close[open.pop()] = i;
+	}
+	return { close, links: new Map() };
+}
+
+/**
+ * 1 at every offset inside a parsed link's tail (destination and title, as linkAt reads it)
+ * or a bare URL (`http://`, `https://`, `www.`, as bareUrlEnd reads it). Only `$` consults
+ * it: every other delimiter inside a URL keeps its meaning, so a comment or formula around one
+ * still closes. A link-shaped candidate that is no link (`<!-- ](foo-->`, an unclosed `(`, no
+ * label) zones nothing, so a `$` after it keeps its meaning.
  */
 export function urlZones(text) {
 	const zones = new Uint8Array(text.length);
-	// The latest `[` with no `]` since and no blank line between: a `](` is a link start only
-	// after a label, as LINK_START reads one (up to 300 characters, across a soft line break).
-	// Without it, `<!-- ](foo-->$x$)` zoned the math after a comment as a destination.
-	let labelOpen = -1;
-	let lineHasText = false;
+	const scan = linkScan(text);
 	for (let i = 0; i < text.length; i++) {
 		const c = text[i];
-		if (c === "\n") {
-			if (!lineHasText) labelOpen = -1;
-			lineHasText = false;
-		} else if (c !== " " && c !== "\t" && c !== "\r") lineHasText = true;
-		if (c === "[") labelOpen = i;
-		else if (c === "]" && text[i + 1] !== "(") labelOpen = -1;
-		if (c === "]" && text[i + 1] === "(") {
-			const open = labelOpen;
-			const labelled = open !== -1 && i - open <= 301;
-			labelOpen = -1;
-			if (!labelled) continue;
-			const { destEnd, end } = readLink(text, i + 2);
-			if (end === -1) {
-				// Past what was read: rescanning it from inside was quadratic.
-				if (destEnd > i + 2) i = destEnd - 1;
+		if (c === "[") {
+			// Walked exactly as maskMarkdownLinks walks: into a parsed link's label (for the links
+			// and images inside it), past a failed destination (rescanning it was quadratic).
+			const link = linkAt(text, i, scan);
+			if (link === null) continue;
+			if (link.end === -1) {
+				if (link.destEnd > i + 1) i = link.destEnd - 1;
 				continue;
 			}
 			// The whole tail, the title too: a `$` in `"About $PATH"` is no math either.
-			zones.fill(1, i + 2, end);
-			// An image that is the whole label of an outer link (`[![alt](img)](url)`, a badge):
-			// the outer `](` right after it is labelled by the outer `[`.
-			if (open >= 2 && text[open - 1] === "!" && text[open - 2] === "[" && text[end] === "]") labelOpen = open - 2;
-			i = end - 1;
+			zones.fill(1, link.close + 2, link.end);
 			continue;
 		}
 		// After `_` too: `_https://…_` is an emphasised URL.
@@ -1175,57 +1200,32 @@ function maskWikilinks(text, out) {
 	}
 }
 
-/** [text](url) and ![alt](url): keep `text`, mask the brackets and the whole (url). */
 /**
- * A label and the `](` after it: up to 300 characters, across a soft line break but not a
- * blank line (a hard-wrapped note wraps link text too). urlZones reads labels the same way.
+ * `[text](url)` keeps `text` and masks the brackets and the whole `(url "title")`; an image
+ * `![alt](url)` is masked whole, its alt text included. Links are read by linkAt, the same
+ * reading urlZones uses, with no length cap on a destination (a pasted data-URI image is one
+ * destination, not one 200-syllable word). The walk goes into a link's label, so a badge
+ * `[![b](i)](u)` masks its image too, and resumes past a failed destination: re-reading it
+ * from every `[a](` inside made a run of them quadratic (43 s for 300k characters).
  */
-const LABEL = String.raw`(?:[^\]\n]|\n(?![ \t]*(?:\n|$))){0,300}`;
-
 function maskMarkdownLinks(text, out) {
-	// An image that is a link's whole label (`[![alt](img)](url)`, a badge or a linked
-	// screenshot): all of it is markup, the alt text included. Read first: the generic pass
-	// below takes the inner image for a link whose text is `![alt`, and misses the outer one.
-	const badge = new RegExp(String.raw`\[!\[` + LABEL + String.raw`\]\(`, "g");
-	let b;
-	while ((b = badge.exec(text)) !== null) {
-		const inner = readLink(text, b.index + b[0].length);
-		if (inner.end === -1 || text[inner.end] !== "]" || text[inner.end + 1] !== "(") {
-			badge.lastIndex = Math.max(badge.lastIndex, inner.destEnd);
-			continue;
-		}
-		const outer = readLink(text, inner.end + 2);
-		if (outer.end === -1) {
-			badge.lastIndex = Math.max(badge.lastIndex, outer.destEnd);
-			continue;
-		}
-		blank(out, b.index, outer.end);
-		badge.lastIndex = outer.end;
-	}
-	// The label by regex, the rest by readLink: a length-capped regex for the destination let
-	// a long one (a pasted data-URI image) through as one 200-syllable word.
-	const re = new RegExp(String.raw`(!?)\[(` + LABEL + String.raw`)\]\(`, "g");
+	const scan = linkScan(text);
+	const re = /\[/g;
 	let m;
 	while ((m = re.exec(text)) !== null) {
-		const start = m.index;
-		const { destEnd, end } = readLink(text, start + m[0].length);
-		if (end === -1) {
-			// Not a link: resume after the destination already read, not inside it. Re-reading it
-			// from every `[a](` within made a run of them quadratic (43 s for 300k characters).
-			// urlZones skips the same span, zoning none of it.
-			re.lastIndex = Math.max(re.lastIndex, destEnd);
+		const open = m.index;
+		const link = linkAt(text, open, scan);
+		if (link === null) continue;
+		if (link.end === -1) {
+			re.lastIndex = Math.max(re.lastIndex, link.destEnd);
 			continue;
 		}
-		re.lastIndex = end;
-		const isImage = m[1] === "!";
-		const textStart = start + m[1].length + 1;
-		const textEnd = textStart + m[2].length;
-		if (isImage) {
-			blank(out, start, end); // alt text is not prose the reader reads
+		if (text[open - 1] === "!" && !isEscaped(text, open - 1)) {
+			blank(out, open - 1, link.end); // alt text is not prose the reader reads
 			continue;
 		}
-		blank(out, start, textStart);
-		blank(out, textEnd, end);
+		blank(out, open, open + 1);
+		blank(out, link.close, link.end);
 	}
 	maskReferenceLinks(text, out);
 }
